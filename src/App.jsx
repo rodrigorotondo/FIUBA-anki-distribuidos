@@ -6,15 +6,9 @@ const NAME_KEY = 'anki_username_v1';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-const seed = (user) => [
-  { id: uid(), user_name: user, deck: 'General', front: '¿Capital de Francia?', back: 'París', due: 0, interval: 0 },
-  { id: uid(), user_name: user, deck: 'General', front: '2 + 2', back: '4', due: 0, interval: 0 },
-];
-
 export default function App() {
   // --- Estados principales ---
   const [userName, setUserName] = useState('');
-  const [nameInput, setNameInput] = useState('');
   const [cards, setCards] = useState([]);
   const [currentDeck, setCurrentDeck] = useState(() => localStorage.getItem('anki_current_deck') || 'Todos');
   const [activeView, setActiveView] = useState(() => localStorage.getItem('anki_active_view') || 'study'); // 'study' | 'add' | 'list'
@@ -69,7 +63,7 @@ export default function App() {
   }, [userName]);
 
   // --- Sincronizar operaciones encoladas cuando falló la conexión ---
-  const syncPendingOperations = async () => {
+  const syncPendingOperations = async (currentUser = userName) => {
     if (!supabase || !navigator.onLine) return;
 
     const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
@@ -90,8 +84,22 @@ export default function App() {
     for (const op of pending) {
       try {
         if (op.type === 'upsert') {
-          const { error } = await supabase.from('cards').upsert(op.card);
-          if (error) throw error;
+          const { due, interval, again_count, hard_count, easy_count, ...cardData } = op.card;
+          const progressData = {
+            card_id: op.card.id,
+            user_name: currentUser,
+            due: op.card.due || 0,
+            interval: op.card.interval || 0,
+            again_count: op.card.again_count || 0,
+            hard_count: op.card.hard_count || 0,
+            easy_count: op.card.easy_count || 0
+          };
+          
+          const { error: e1 } = await supabase.from('cards').upsert(cardData);
+          if (e1) throw e1;
+          
+          const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
+          if (e2) throw e2;
         } else if (op.type === 'delete') {
           const { error } = await supabase.from('cards').delete().eq('id', op.id);
           if (error) throw error;
@@ -111,6 +119,14 @@ export default function App() {
       const savedName = localStorage.getItem(NAME_KEY);
       let activeUser = '';
       if (savedName) {
+        // Asegurar que el usuario existe en la base de datos si viene de localStorage
+        if (supabase && navigator.onLine) {
+          try {
+            await supabase.from('users').upsert({ username: savedName });
+          } catch (e) {
+            console.error('Error al registrar usuario desde localStorage en Supabase:', e);
+          }
+        }
         setUserName(savedName);
         activeUser = savedName;
       }
@@ -131,30 +147,42 @@ export default function App() {
     if (supabase) {
       // Intentar limpiar pendientes antes de consultar para garantizar consistencia eventual (LWW)
       if (navigator.onLine) {
-        await syncPendingOperations();
+        await syncPendingOperations(user);
       }
 
       try {
-        // Obtenemos TODAS las tarjetas de la base de datos (Global)
-        const { data, error } = await supabase
-          .from('cards')
-          .select('*');
-        
-        if (error) throw error;
+        // Obtenemos TODAS las tarjetas y el progreso del usuario
+        const { data: cardsData, error: cardsError } = await supabase.from('cards').select('*');
+        if (cardsError) throw cardsError;
 
-        if (data && data.length > 0) {
-          const normalized = data.map(c => ({ ...c, due: Number(c.due) }));
+        const { data: progressData, error: progressError } = await supabase
+          .from('user_progress')
+          .select('*')
+          .eq('user_name', user);
+        if (progressError) throw progressError;
+
+        if (cardsData && cardsData.length > 0) {
+          const progressMap = {};
+          if (progressData) {
+            progressData.forEach(p => {
+              progressMap[p.card_id] = p;
+            });
+          }
+
+           const normalized = cardsData.map(c => ({
+            ...c,
+            due: progressMap[c.id] ? Number(progressMap[c.id].due) : 0,
+            interval: progressMap[c.id] ? Number(progressMap[c.id].interval) : 0,
+            again_count: progressMap[c.id] ? Number(progressMap[c.id].again_count || 0) : 0,
+            hard_count: progressMap[c.id] ? Number(progressMap[c.id].hard_count || 0) : 0,
+            easy_count: progressMap[c.id] ? Number(progressMap[c.id].easy_count || 0) : 0
+          }));
+
           setCards(normalized);
-          
-          // Actualizar caché local de forma global
           localStorage.setItem(CARDS_KEY, JSON.stringify(normalized));
         } else {
-          // Inicializar con semillas si la nube está completamente vacía
-          const seedCards = seed(user);
-          setCards(seedCards);
-          await supabase.from('cards').insert(seedCards);
-          
-          localStorage.setItem(CARDS_KEY, JSON.stringify(seedCards));
+          setCards([]);
+          localStorage.setItem(CARDS_KEY, JSON.stringify([]));
         }
       } catch (e) {
         console.error('Error cargando de Supabase, usando LocalStorage de respaldo:', e);
@@ -178,9 +206,8 @@ export default function App() {
     }
     
     if (!parsed.length) {
-      const seedCards = seed(user);
-      setCards(seedCards);
-      localStorage.setItem(CARDS_KEY, JSON.stringify(seedCards));
+      setCards([]);
+      localStorage.setItem(CARDS_KEY, JSON.stringify([]));
     } else {
       setCards(parsed);
     }
@@ -203,10 +230,24 @@ export default function App() {
     let syncSuccess = false;
     if (supabase && navigator.onLine) {
       try {
-        const { error } = await supabase.from('cards').upsert(card);
-        if (!error) {
-          syncSuccess = true;
-        }
+        const { due, interval, again_count, hard_count, easy_count, ...cardData } = card;
+        const progressData = {
+          card_id: card.id,
+          user_name: userName,
+          due: card.due || 0,
+          interval: card.interval || 0,
+          again_count: card.again_count || 0,
+          hard_count: card.hard_count || 0,
+          easy_count: card.easy_count || 0
+        };
+
+        const { error: e1 } = await supabase.from('cards').upsert(cardData);
+        if (e1) throw e1;
+
+        const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
+        if (e2) throw e2;
+        
+        syncSuccess = true;
       } catch (e) {
         console.error('Error al guardar en Supabase:', e);
       }
@@ -261,13 +302,23 @@ export default function App() {
   };
 
   // --- Registro de nombre ---
-  const handleStart = async () => {
-    const trimmed = nameInput.trim();
-    if (!trimmed) return;
-    setUserName(trimmed);
-    localStorage.setItem(NAME_KEY, trimmed);
-    await loadCards(trimmed);
+  const handleStart = async (selectedUser) => {
+    if (!selectedUser) return;
+
+    // Asegurar que el usuario existe en la tabla de Supabase si está disponible
+    if (supabase && navigator.onLine) {
+      try {
+        await supabase.from('users').upsert({ username: selectedUser });
+      } catch (e) {
+        console.error('Error al registrar usuario en Supabase:', e);
+      }
+    }
+
+    setUserName(selectedUser);
+    localStorage.setItem(NAME_KEY, selectedUser);
+    await loadCards(selectedUser);
   };
+
 
   // --- Cambiar de Usuario ---
   const handleChangeUser = () => {
@@ -275,7 +326,6 @@ export default function App() {
     localStorage.removeItem('anki_active_view');
     localStorage.removeItem('anki_current_deck');
     setUserName('');
-    setNameInput('');
     setCards([]);
     setCurrentDeck('Todos');
     setIdx(0);
@@ -288,12 +338,10 @@ export default function App() {
     return ['Todos', ...new Set(cards.map((c) => c.deck))];
   }, [cards]);
 
-  // --- Cola de repaso (Cards vencidas o due <= now) ---
+  // --- Cola de repaso (Todas las tarjetas del mazo) ---
   const queue = useMemo(() => {
-    const now = Date.now();
     return cards
       .filter((c) => currentDeck === 'Todos' || c.deck === currentDeck)
-      .filter((c) => c.due <= now)
       .sort(() => Math.random() - 0.5); // Orden aleatorio
   }, [cards, currentDeck]);
 
@@ -308,7 +356,7 @@ export default function App() {
   const handleRestartDeck = async () => {
     const updated = cards.map((c) => {
       if (currentDeck === 'Todos' || c.deck === currentDeck) {
-        const updatedCard = { ...c, due: 0, interval: 0 };
+        const updatedCard = { ...c, due: 0, interval: 0, again_count: 0, hard_count: 0, easy_count: 0 };
         syncSaveCard(updatedCard);
         return updatedCard;
       }
@@ -324,23 +372,24 @@ export default function App() {
     const currentCard = queue[idx];
     if (!currentCard) return;
 
-    const now = Date.now();
-    const day = 86400000;
-    let newInterval = 0;
-    let newDue = 0;
+    let again_count = currentCard.again_count || 0;
+    let hard_count = currentCard.hard_count || 0;
+    let easy_count = currentCard.easy_count || 0;
 
     if (rating === 0) {
-      newInterval = 0;
-      newDue = now + 5 * 60000; // Repetir en 5 minutos
+      again_count += 1;
     } else if (rating === 1) {
-      newInterval = 1;
-      newDue = now + day; // 1 día
+      hard_count += 1;
     } else {
-      newInterval = Math.max(1, (currentCard.interval * 2) || 3);
-      newDue = now + newInterval * day;
+      easy_count += 1;
     }
 
-    const updatedCard = { ...currentCard, interval: newInterval, due: newDue };
+    const updatedCard = { 
+      ...currentCard, 
+      again_count, 
+      hard_count, 
+      easy_count 
+    };
     
     // Actualizar estado en memoria
     const updatedCards = cards.map((c) => (c.id === currentCard.id ? updatedCard : c));
@@ -351,8 +400,10 @@ export default function App() {
     
     setFlipped(false);
     
-    // Si la cola va a achicarse, el índice se ajustará solo.
-    if (idx + 1 >= queue.length - 1) {
+    // Avanzar circularmente en la cola
+    if (queue.length > 1) {
+      setIdx((prevIdx) => (prevIdx + 1) % queue.length);
+    } else {
       setIdx(0);
     }
   };
@@ -441,16 +492,11 @@ export default function App() {
     return (
       <div className="namescreen">
         <h1>Repasos</h1>
-        <p>¿Cómo te llamás?</p>
-        <input
-          id="nameInput"
-          placeholder="Tu nombre"
-          maxLength={30}
-          value={nameInput}
-          onChange={(e) => setNameInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleStart()}
-        />
-        <button id="nameBtn" onClick={handleStart}>Empezar</button>
+        <p>Seleccioná tu usuario para comenzar:</p>
+        <div style={{ display: 'flex', gap: '16px', width: '100%', marginTop: '12px' }}>
+          <button style={{ flex: 1 }} onClick={() => handleStart('tania')}>Tania</button>
+          <button style={{ flex: 1 }} onClick={() => handleStart('santiago')}>Santiago</button>
+        </div>
       </div>
     );
   }
@@ -545,16 +591,16 @@ export default function App() {
                 </button>
               ) : (
                 <div className="controls">
-                  <button className="b-bad" onClick={() => handleRate(0)}>De nuevo</button>
-                  <button className="b-mid" onClick={() => handleRate(1)}>Difícil</button>
-                  <button className="b-good" onClick={() => handleRate(2)}>Fácil</button>
+                  <button className="b-bad" onClick={() => handleRate(0)}>De nuevo ({queue[idx]?.again_count || 0})</button>
+                  <button className="b-mid" onClick={() => handleRate(1)}>Difícil ({queue[idx]?.hard_count || 0})</button>
+                  <button className="b-good" onClick={() => handleRate(2)}>Fácil ({queue[idx]?.easy_count || 0})</button>
                 </div>
               )}
             </>
           )}
 
           <div className="hint">
-            de nuevo: repite pronto · difícil: en 1 día · fácil: espacia más
+            conteo de repasos por tarjeta
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: '24px' }}>
@@ -645,14 +691,10 @@ export default function App() {
                   ) : (
                     <>
                       <div className="listrow-content">
-                        <div className="lr-deck">{card.deck}</div>
-                        {card.due <= Date.now() ? (
-                          <span className="badge due">Pendiente</span>
-                        ) : (
-                          <span className="badge scheduled">Repasada</span>
-                        )}
+                        <div className="lr-deck">
+                          {card.deck} <span style={{fontSize: '0.8rem', color: '#888', fontWeight: 'normal'}}>por {card.user_name || 'Desconocido'}</span>
+                        </div>
                         <div className="lr-front">{card.front}</div>
-                        <div className="lr-back">{card.back}</div>
                       </div>
                       <div className="lr-actions">
                         <button onClick={() => startEditing(card)}>Editar</button>
