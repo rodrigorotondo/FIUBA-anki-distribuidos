@@ -469,7 +469,7 @@ export default function App() {
 
       {/* VISTA: ESTUDIAR */}
       {activeView === 'study' && (
-        <div className="stage">
+        <div className="addbar stage">
           <div className="toprow">
             <div className="counter">
               {queue.length > 0 ? `${idx + 1} / ${queue.length}` : ''}

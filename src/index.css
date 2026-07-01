@@ -109,14 +109,7 @@ h1 {
 }
 
 .stage {
-  width: 100%;
-  max-width: 600px; /* Cambiado de 460px para mayor amplitud */
-  padding: 32px; /* Mismo padding que .addbar */
-  border-radius: 20px; /* Mismos bordes */
-  background: var(--panel); /* Mismo fondo de panel */
-  border: 1px solid var(--line); /* Mismo borde */
   perspective: 1400px;
-  animation: floatIn .5s ease .15s both;
 }
 
 .toprow {
