@@ -22,6 +22,8 @@ const toCardRow = (card, updated_at) => ({
   deck: card.deck,
   front: card.front,
   back: card.back,
+  image_url: card.image_url || null,
+  back_image_url: card.back_image_url || null,
   user_name: card.user_name,
   updated_at
 });
@@ -178,6 +180,11 @@ export default function App() {
   const [deckInput, setDeckInput] = useState('');
   const [frontText, setFrontText] = useState('');
   const [backText, setBackText] = useState('');
+  const [frontImageFile, setFrontImageFile] = useState(null);
+  const [frontImagePreview, setFrontImagePreview] = useState('');
+  const [backImageFile, setBackImageFile] = useState(null);
+  const [backImagePreview, setBackImagePreview] = useState('');
+  const [isAddingCard, setIsAddingCard] = useState(false);
 
   // --- Estados de formulario (Gestión de Mazos) ---
   const [newDeckName, setNewDeckName] = useState('');
@@ -189,6 +196,13 @@ export default function App() {
   const [editDeck, setEditDeck] = useState('');
   const [editFront, setEditFront] = useState('');
   const [editBack, setEditBack] = useState('');
+  const [editFrontImageFile, setEditFrontImageFile] = useState(null);
+  const [editFrontImagePreview, setEditFrontImagePreview] = useState('');
+  const [editFrontRemoveImage, setEditFrontRemoveImage] = useState(false);
+  const [editBackImageFile, setEditBackImageFile] = useState(null);
+  const [editBackImagePreview, setEditBackImagePreview] = useState('');
+  const [editBackRemoveImage, setEditBackRemoveImage] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // --- Filtro de mazo en "Todas las tarjetas" ---
   const [listDeckFilter, setListDeckFilter] = useState('Todos');
@@ -600,6 +614,26 @@ export default function App() {
     }
   };
 
+  // --- Subir la imagen opcional (frente o dorso) de una tarjeta al bucket 'card-images' de Storage ---
+  const uploadCardImage = async (file, cardId, side) => {
+    if (!supabase || !file) return null;
+    try {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+      const path = `${cardId}-${side}-${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from('card-images').upload(path, file, { upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage.from('card-images').getPublicUrl(path);
+      return data.publicUrl;
+    } catch (e) {
+      console.error('Error al subir la imagen:', e);
+      window.alert(
+        'No se pudo subir la imagen (¿corriste la migración 004_add_card_images.sql en Supabase?). ' +
+        'La tarjeta se guarda igual, sin la imagen.'
+      );
+      return null;
+    }
+  };
+
   // --- Guardar tarjeta individual (Inserción/Actualización tolerante a fallos) ---
   const syncSaveCard = async (card) => {
     const updated_at = nowIso();
@@ -900,6 +934,11 @@ export default function App() {
   // evita que el índice pase de largo, pero esto lo deja explícito y a prueba de bugs).
   const deckCompleted = queue.length > 0 && queue.every((c) => c.rating === 'easy');
 
+  // Tarjetas únicas ya aprendidas ("Fácil"), para el contador. No se usa la posición
+  // en la cola (idx) porque "De nuevo"/"Difícil" la reencolan más adelante: mostrar
+  // "siguiente N de M" ahí sería engañoso, ya que M no refleja cuántas faltan de verdad.
+  const learnedCount = useMemo(() => queue.filter((c) => c.rating === 'easy').length, [queue]);
+
   // --- Progreso de cada tarjeta por usuario (para poder ver a Tania, a Santiago, o a ambos) ---
   const progressByCardUser = useMemo(() => {
     const map = new Map();
@@ -1039,28 +1078,45 @@ export default function App() {
 
   // --- Agregar Tarjeta ---
   const handleAddCard = async () => {
+    if (isAddingCard) return; // evita doble click mientras se sube la imagen
+
     const front = frontText.trim();
     const back = backText.trim();
     const deck = deckInput;
 
     if (!front || !back || !deck) return;
 
-    const newCard = {
-      id: uid(),
-      user_name: userName,
-      deck,
-      front,
-      back,
-      rating: null
-    };
+    setIsAddingCard(true);
+    try {
+      const id = uid();
+      const image_url = frontImageFile ? await uploadCardImage(frontImageFile, id, 'front') : null;
+      const back_image_url = backImageFile ? await uploadCardImage(backImageFile, id, 'back') : null;
 
-    setCards([...cards, newCard]);
-    await syncSaveCard(newCard);
+      const newCard = {
+        id,
+        user_name: userName,
+        deck,
+        front,
+        back,
+        image_url,
+        back_image_url,
+        rating: null
+      };
 
-    // Resetear formulario
-    setFrontText('');
-    setBackText('');
-    setDeckInput('');
+      setCards([...cards, newCard]);
+      await syncSaveCard(newCard);
+
+      // Resetear formulario
+      setFrontText('');
+      setBackText('');
+      setDeckInput('');
+      setFrontImageFile(null);
+      setFrontImagePreview('');
+      setBackImageFile(null);
+      setBackImagePreview('');
+    } finally {
+      setIsAddingCard(false);
+    }
   };
 
   // --- Agregar Mazo ---
@@ -1101,7 +1157,7 @@ export default function App() {
       setEditingDeckName(null);
       return;
     }
-    if (existingDeckNames.some((d) => d.toLowerCase() === newName.toLowerCase())) {
+    if (existingDeckNames.some((d) => d !== oldName && d.toLowerCase() === newName.toLowerCase())) {
       window.alert(`Ya existe un mazo llamado "${newName}".`);
       return;
     }
@@ -1122,23 +1178,60 @@ export default function App() {
     setEditDeck(card.deck);
     setEditFront(card.front);
     setEditBack(card.back);
+    setEditFrontImageFile(null);
+    setEditFrontImagePreview(card.image_url || '');
+    setEditFrontRemoveImage(false);
+    setEditBackImageFile(null);
+    setEditBackImagePreview(card.back_image_url || '');
+    setEditBackRemoveImage(false);
   };
 
   // --- Guardar Edición ---
   const handleSaveEdit = async (id) => {
+    if (isSavingEdit) return; // evita doble click mientras se sube la imagen
+
     const targetCard = cards.find(c => c.id === id);
     if (!targetCard || !editDeck) return;
 
-    const updatedCard = {
-      ...targetCard,
-      deck: editDeck,
-      front: editFront.trim(),
-      back: editBack.trim()
-    };
+    setIsSavingEdit(true);
+    try {
+      let image_url = targetCard.image_url || null;
+      if (editFrontRemoveImage) {
+        image_url = null;
+      } else if (editFrontImageFile) {
+        const uploaded = await uploadCardImage(editFrontImageFile, id, 'front');
+        if (uploaded) image_url = uploaded;
+      }
 
-    setCards(cards.map((c) => (c.id === id ? updatedCard : c)));
-    await syncSaveCard(updatedCard);
-    setEditingId(null);
+      let back_image_url = targetCard.back_image_url || null;
+      if (editBackRemoveImage) {
+        back_image_url = null;
+      } else if (editBackImageFile) {
+        const uploaded = await uploadCardImage(editBackImageFile, id, 'back');
+        if (uploaded) back_image_url = uploaded;
+      }
+
+      const updatedCard = {
+        ...targetCard,
+        deck: editDeck,
+        front: editFront.trim(),
+        back: editBack.trim(),
+        image_url,
+        back_image_url
+      };
+
+      setCards(cards.map((c) => (c.id === id ? updatedCard : c)));
+      await syncSaveCard(updatedCard);
+      setEditingId(null);
+      setEditFrontImageFile(null);
+      setEditFrontImagePreview('');
+      setEditFrontRemoveImage(false);
+      setEditBackImageFile(null);
+      setEditBackImagePreview('');
+      setEditBackRemoveImage(false);
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
 
@@ -1289,11 +1382,29 @@ export default function App() {
               ‹ Anterior
             </button>
             <div className="counter">
-              {queue.length > 0 ? `${Math.min(idx + 1, queue.length)} / ${queue.length}` : ''}
+              {queue.length > 0 ? `${learnedCount} / ${queue.length} aprendidas` : ''}
             </div>
           </div>
 
           <div className={`cardwrap ${flipped ? 'flipped' : ''}`} onClick={() => queue[idx] && !flipped && setFlipped(true)}>
+            {/* Spacer en flujo normal (no absoluto): le da a .cardwrap el alto real
+                del lado visible, para que la tarjeta crezca con imágenes o texto largo */}
+            <div className="card card-spacer" aria-hidden="true">
+              {queue.length === 0 || deckCompleted ? (
+                <div className="empty">
+                  <span className="big">🎉</span>
+                  {queue.length === 0 ? 'No hay tarjetas pendientes en este mazo' : '¡Completaste todas las tarjetas de este mazo!'}
+                </div>
+              ) : (
+                <div className="card-content">
+                  {!flipped
+                    ? queue[idx]?.image_url && <img className="card-image" src={queue[idx].image_url} alt="" />
+                    : queue[idx]?.back_image_url && <img className="card-image" src={queue[idx].back_image_url} alt="" />}
+                  <span className="card-text">{!flipped ? queue[idx]?.front : queue[idx]?.back}</span>
+                </div>
+              )}
+            </div>
+
             {queue.length === 0 ? (
               <div className="card front">
                 <div className="empty">
@@ -1315,14 +1426,20 @@ export default function App() {
                   {queue[idx]?.rating && (
                     <span className="ratedBadge">✓ {RATING_LABELS[queue[idx].rating]}</span>
                   )}
-                  <span>{queue[idx]?.front}</span>
+                  <div className="card-content">
+                    {queue[idx]?.image_url && <img className="card-image" src={queue[idx].image_url} alt="" />}
+                    <span className="card-text">{queue[idx]?.front}</span>
+                  </div>
                 </div>
                 <div className="card back">
                   <span className="tag">{queue[idx]?.deck}</span>
                   {queue[idx]?.rating && (
                     <span className="ratedBadge">✓ {RATING_LABELS[queue[idx].rating]}</span>
                   )}
-                  <span>{queue[idx]?.back}</span>
+                  <div className="card-content">
+                    {queue[idx]?.back_image_url && <img className="card-image" src={queue[idx].back_image_url} alt="" />}
+                    <span className="card-text">{queue[idx]?.back}</span>
+                  </div>
                 </div>
               </>
             )}
@@ -1442,6 +1559,7 @@ export default function App() {
                 <select
                   value={deckInput}
                   onChange={(e) => setDeckInput(e.target.value)}
+                  disabled={isAddingCard}
                 >
                   <option value="" disabled>Elegí un mazo...</option>
                   {existingDeckNames.map((d) => (
@@ -1453,14 +1571,84 @@ export default function App() {
                   rows="2"
                   value={frontText}
                   onChange={(e) => setFrontText(e.target.value)}
+                  disabled={isAddingCard}
                 />
+                {supabase && (
+                  <>
+                    <label className={`filePicker ${isAddingCard ? 'disabled' : ''}`}>
+                      <span className="filePicker-icon">🖼️</span>
+                      <span>{frontImageFile ? frontImageFile.name : 'Imagen de frente (opcional)...'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isAddingCard}
+                        onChange={(e) => {
+                          const file = e.target.files[0] || null;
+                          setFrontImageFile(file);
+                          setFrontImagePreview(file ? URL.createObjectURL(file) : '');
+                        }}
+                      />
+                    </label>
+                    {frontImagePreview && (
+                      <div className="imgPreviewWrap">
+                        <img src={frontImagePreview} alt="Vista previa del frente" />
+                        <button
+                          type="button"
+                          className="linklike"
+                          disabled={isAddingCard}
+                          onClick={() => { setFrontImageFile(null); setFrontImagePreview(''); }}
+                        >
+                          ✕ Quitar imagen
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
                 <textarea
                   placeholder="Dorso"
                   rows="2"
                   value={backText}
                   onChange={(e) => setBackText(e.target.value)}
+                  disabled={isAddingCard}
                 />
-                <button onClick={handleAddCard}>Agregar tarjeta</button>
+                {supabase ? (
+                  <>
+                    <label className={`filePicker ${isAddingCard ? 'disabled' : ''}`}>
+                      <span className="filePicker-icon">🖼️</span>
+                      <span>{backImageFile ? backImageFile.name : 'Imagen de dorso (opcional)...'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isAddingCard}
+                        onChange={(e) => {
+                          const file = e.target.files[0] || null;
+                          setBackImageFile(file);
+                          setBackImagePreview(file ? URL.createObjectURL(file) : '');
+                        }}
+                      />
+                    </label>
+                    {backImagePreview && (
+                      <div className="imgPreviewWrap">
+                        <img src={backImagePreview} alt="Vista previa del dorso" />
+                        <button
+                          type="button"
+                          className="linklike"
+                          disabled={isAddingCard}
+                          onClick={() => { setBackImageFile(null); setBackImagePreview(''); }}
+                        >
+                          ✕ Quitar imagen
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="emptylist" style={{ padding: '8px 0 16px' }}>
+                    Subir imágenes requiere conexión a Supabase.
+                  </div>
+                )}
+                <button onClick={handleAddCard} disabled={isAddingCard}>
+                  {isAddingCard ? 'Subiendo…' : 'Agregar tarjeta'}
+                </button>
               </>
             )}
           </div>
@@ -1501,6 +1689,7 @@ export default function App() {
                         <select
                           value={editDeck}
                           onChange={(e) => setEditDeck(e.target.value)}
+                          disabled={isSavingEdit}
                         >
                           <option value="" disabled>Elegí un mazo...</option>
                           {existingDeckNames.map((d) => (
@@ -1512,16 +1701,84 @@ export default function App() {
                           value={editFront}
                           onChange={(e) => setEditFront(e.target.value)}
                           placeholder="Frente"
+                          disabled={isSavingEdit}
                         />
+                        {supabase && (
+                          <>
+                            <label className={`filePicker ${isSavingEdit ? 'disabled' : ''}`}>
+                              <span className="filePicker-icon">🖼️</span>
+                              <span>{editFrontImageFile ? editFrontImageFile.name : 'Imagen de frente (opcional)...'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isSavingEdit}
+                                onChange={(e) => {
+                                  const file = e.target.files[0] || null;
+                                  setEditFrontImageFile(file);
+                                  setEditFrontRemoveImage(false);
+                                  setEditFrontImagePreview(file ? URL.createObjectURL(file) : (editFrontRemoveImage ? '' : card.image_url || ''));
+                                }}
+                              />
+                            </label>
+                            {editFrontImagePreview && !editFrontRemoveImage && (
+                              <div className="imgPreviewWrap">
+                                <img src={editFrontImagePreview} alt="Vista previa del frente" />
+                                <button
+                                  type="button"
+                                  className="linklike"
+                                  disabled={isSavingEdit}
+                                  onClick={() => { setEditFrontImageFile(null); setEditFrontImagePreview(''); setEditFrontRemoveImage(true); }}
+                                >
+                                  ✕ Quitar imagen
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
                         <textarea
                           rows="2"
                           value={editBack}
                           onChange={(e) => setEditBack(e.target.value)}
                           placeholder="Dorso"
+                          disabled={isSavingEdit}
                         />
+                        {supabase && (
+                          <>
+                            <label className={`filePicker ${isSavingEdit ? 'disabled' : ''}`}>
+                              <span className="filePicker-icon">🖼️</span>
+                              <span>{editBackImageFile ? editBackImageFile.name : 'Imagen de dorso (opcional)...'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isSavingEdit}
+                                onChange={(e) => {
+                                  const file = e.target.files[0] || null;
+                                  setEditBackImageFile(file);
+                                  setEditBackRemoveImage(false);
+                                  setEditBackImagePreview(file ? URL.createObjectURL(file) : (editBackRemoveImage ? '' : card.back_image_url || ''));
+                                }}
+                              />
+                            </label>
+                            {editBackImagePreview && !editBackRemoveImage && (
+                              <div className="imgPreviewWrap">
+                                <img src={editBackImagePreview} alt="Vista previa del dorso" />
+                                <button
+                                  type="button"
+                                  className="linklike"
+                                  disabled={isSavingEdit}
+                                  onClick={() => { setEditBackImageFile(null); setEditBackImagePreview(''); setEditBackRemoveImage(true); }}
+                                >
+                                  ✕ Quitar imagen
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
                         <div className="lr-actions">
-                          <button className="saveB" onClick={() => handleSaveEdit(card.id)}>Guardar</button>
-                          <button className="cancelB" onClick={() => setEditingId(null)}>Cancelar</button>
+                          <button className="saveB" onClick={() => handleSaveEdit(card.id)} disabled={isSavingEdit}>
+                            {isSavingEdit ? 'Subiendo…' : 'Guardar'}
+                          </button>
+                          <button className="cancelB" onClick={() => setEditingId(null)} disabled={isSavingEdit}>Cancelar</button>
                         </div>
                       </>
                     ) : (

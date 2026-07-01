@@ -274,6 +274,37 @@ h1 {
   transform: rotateY(360deg);
 }
 
+/* Spacer invisible en flujo normal (no absoluto): al no ser un hijo posicionado,
+   sí empuja el alto de .cardwrap, así crece con imágenes o texto largo en vez de
+   quedar fijo a min-height. Los dos .card (front/back) son absolutos y se estiran
+   para llenar ese alto. */
+.card-spacer {
+  position: static;
+  visibility: hidden;
+  pointer-events: none;
+  transform: none;
+  transition: none;
+}
+
+.card-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.card-image {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.card-text {
+  white-space: pre-line; /* respeta los saltos de línea que se escribieron en el textarea */
+}
+
 .card .tag {
   position: absolute;
   top: 18px;
@@ -432,6 +463,63 @@ h1 {
 
 .addbar input::placeholder, .addbar textarea::placeholder {
   color: var(--dim);
+}
+
+/* Botón lindo para "elegir imagen": esconde el <input type="file"> nativo y
+   estiliza la etiqueta que lo envuelve como si fuera un botón. */
+.filePicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--bg1);
+  color: var(--dim);
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+
+.filePicker:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.filePicker.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.filePicker-icon {
+  font-size: 18px;
+}
+
+.filePicker span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filePicker input[type="file"] {
+  display: none;
+}
+
+.imgPreviewWrap {
+  margin: -6px 0 16px;
+  text-align: center;
+}
+
+.imgPreviewWrap img {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  display: block;
+  margin: 0 auto 8px;
 }
 
 .addbar input:focus, .addbar select:focus, .addbar textarea:focus {
@@ -604,6 +692,7 @@ h1 {
   font-size: 15px;
   margin-bottom: 4px;
   font-weight: 500;
+  white-space: pre-line;
 }
 
 .listrow .lr-back {
@@ -1042,7 +1131,7 @@ h1 {
   }
   .cardwrap {
     max-width: 800px;
-    height: 380px; /* Proporción rectangular perfecta similar al contenedor de Agregar */
+    min-height: 380px; /* piso similar al contenedor de Agregar; crece si el contenido lo pide */
   }
 }
 
