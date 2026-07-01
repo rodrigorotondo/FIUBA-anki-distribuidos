@@ -505,7 +505,7 @@ export default function App() {
 
       {/* VISTA: ESTUDIAR */}
       {activeView === 'study' && (
-        <div className="addbar stage">
+        <div className="stage">
           <div className="toprow">
             <div className="counter">
               {queue.length > 0 ? `${idx + 1} / ${queue.length}` : ''}
@@ -643,6 +643,11 @@ export default function App() {
                     <>
                       <div className="listrow-content">
                         <div className="lr-deck">{card.deck}</div>
+                        {card.due <= Date.now() ? (
+                          <span className="badge due">Pendiente</span>
+                        ) : (
+                          <span className="badge scheduled">Repasada</span>
+                        )}
                         <div className="lr-front">{card.front}</div>
                         <div className="lr-back">{card.back}</div>
                       </div>

@@ -51,11 +51,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 60px 24px 80px; /* Más aire en los extremos */
+  padding: 60px 24px 80px;
 }
 
 h1 {
-  font-size: 16px; /* Ligeramente más grande */
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: .16em;
   text-transform: uppercase;
@@ -71,7 +71,7 @@ h1 {
 .sub {
   font-size: 13px;
   color: var(--dim);
-  margin-bottom: 36px; /* Más separación */
+  margin-bottom: 36px;
   animation: floatIn .5s ease .05s both;
 }
 
@@ -80,15 +80,15 @@ h1 {
   gap: 10px; /* Más espacio entre botones de mazo */
   flex-wrap: wrap;
   margin-bottom: 32px;
-  width: 800px; /* Ancho fijo */
-  max-width: 95%; /* Responsivo en móviles */
+  width: 100%; /* Fluido */
+  max-width: 800px; /* Límite en desktop */
   justify-content: center;
   animation: floatIn .5s ease .1s both;
 }
 
 .deckbtn {
   font-size: 13px;
-  padding: 8px 16px; /* Más espacioso */
+  padding: 8px 16px;
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 24px;
@@ -110,14 +110,18 @@ h1 {
 }
 
 .stage {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
   perspective: 1400px;
+  animation: floatIn .5s ease .15s both;
 }
 
 .toprow {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 
 .counter {
@@ -145,29 +149,33 @@ h1 {
 .cardwrap {
   position: relative;
   width: 100%;
-  min-height: 360px; /* Aumentado de 320px para mayor amplitud */
+  max-width: 600px; /* Centrado y limitado a un tamaño óptimo para lectura */
+  margin: 0 auto;
+  min-height: 360px;
   perspective: 1400px;
 }
 
 .card {
   position: absolute;
   inset: 0;
-  background: linear-gradient(160deg, var(--panel2), var(--panel));
-  border: 1px solid var(--line);
-  border-radius: 20px; /* Bordes más redondeados */
-  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 48px -20px rgba(0,0,0,.7);
+  background: linear-gradient(145deg, rgba(32, 36, 47, 0.95), rgba(23, 26, 33, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 48px -20px rgba(0,0,0,0.8);
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 48px 36px; /* Más padding interno */
-  font-size: 26px; /* Letras más grandes para la tarjeta */
+  padding: 48px 36px;
+  font-size: 26px;
   font-weight: 500;
   line-height: 1.5;
   user-select: none;
   transform-style: preserve-3d;
   backface-visibility: hidden;
   transition: transform .55s cubic-bezier(.22, 1, .36, 1), box-shadow .3s ease;
+  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .card.back {
@@ -195,11 +203,13 @@ h1 {
 }
 
 .answerbtn {
-  margin-top: 24px; /* Más separación */
+  margin: 24px auto 0;
   width: 100%;
+  max-width: 600px; /* Centrado con el ancho de la tarjeta */
+  display: block;
   font-size: 14px;
   font-weight: 600;
-  padding: 18px; /* Botón más grande */
+  padding: 18px;
   border: none;
   border-radius: 14px;
   cursor: pointer;
@@ -221,8 +231,10 @@ h1 {
 
 .controls {
   display: flex;
-  gap: 12px; /* Más espacio entre controles */
-  margin-top: 24px;
+  gap: 12px;
+  margin: 24px auto 0;
+  width: 100%;
+  max-width: 600px; /* Centrado con el ancho de la tarjeta */
   animation: floatIn .3s ease both;
 }
 
@@ -230,7 +242,7 @@ h1 {
   flex: 1;
   font-size: 13px;
   font-weight: 600;
-  padding: 16px; /* Más grande */
+  padding: 16px;
   border: none;
   border-radius: 14px;
   cursor: pointer;
@@ -275,21 +287,21 @@ h1 {
 
 .addbar {
   margin-top: 44px;
-  width: 800px; /* Ancho fijo agradable */
-  max-width: 95%; /* Responsivo en móviles */
-  padding: 36px; /* Más padding para respirar */
-  border-radius: 20px;
+  width: 100%;
+  max-width: 800px;
+  padding: 40px; /* Incrementado para respirar más */
+  border-radius: 24px;
   background: var(--panel);
   border: 1px solid var(--line);
   animation: floatIn .5s ease .2s both;
 }
 
 .addbar h2 {
-  font-size: 13px;
+  font-size: 14px;
   text-transform: uppercase;
   letter-spacing: .12em;
   color: var(--dim);
-  margin: 0 0 18px;
+  margin: 0 0 20px;
   font-weight: 600;
 }
 
@@ -297,8 +309,8 @@ h1 {
   width: 100%;
   font-family: var(--sans);
   font-size: 15px;
-  padding: 13px 14px;
-  margin-bottom: 14px; /* Más espaciado entre inputs */
+  padding: 14px 16px;
+  margin-bottom: 16px; /* Más aire entre controles */
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg1);
@@ -320,13 +332,17 @@ h1 {
 .addbar select {
   appearance: none;
   cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg fill='%238b93a3' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/><path d='M0 0h24v24H0z' fill='none'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  padding-right: 40px;
 }
 
 .addbar button {
   width: 100%;
   font-size: 14px;
   font-weight: 600;
-  padding: 14px;
+  padding: 15px;
   border: none;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   color: #0f1115;
@@ -342,19 +358,20 @@ h1 {
 
 .listrow {
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 20px;
+  border-radius: 14px;
+  padding: 20px 24px;
   margin-bottom: 14px;
   background: var(--bg1);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .listrow:hover {
-  border-color: var(--accent);
+  border-color: rgba(124, 158, 255, 0.3);
   transform: translateY(-1px);
+  box-shadow: 0 8px 24px -12px rgba(0,0,0,0.5);
 }
 
 @media (min-width: 600px) {
@@ -367,7 +384,7 @@ h1 {
   
   .listrow-content {
     display: grid;
-    grid-template-columns: 120px 1fr 1fr;
+    grid-template-columns: 100px 100px 1fr 1fr; /* Añadida columna para el badge */
     gap: 20px;
     flex: 1;
     align-items: center;
@@ -400,19 +417,18 @@ h1 {
 
 .listrow .lr-back {
   font-size: 14px;
-  color: var(--accent); /* Dorado o acento para diferenciar */
+  color: var(--accent);
 }
 
 .listrow .lr-actions {
   display: flex;
   gap: 10px;
-  margin-top: 12px;
 }
 
 .listrow .lr-actions button {
   flex: none;
   width: auto;
-  padding: 6px 12px;
+  padding: 6px 14px;
   font-size: 12px;
   border-radius: 10px;
   background: var(--panel2);
@@ -424,6 +440,7 @@ h1 {
 
 .listrow .lr-actions button:hover {
   border-color: var(--accent);
+  color: var(--accent);
 }
 
 .listrow.editing textarea {
@@ -439,12 +456,12 @@ h1 {
 
 .navbar {
   display: flex;
-  gap: 32px; /* Aumentado para mayor amplitud */
+  gap: 32px;
   padding: 0 0 24px;
   margin-bottom: 36px;
   border-bottom: 1px solid var(--line);
-  width: 800px; /* Ancho fijo */
-  max-width: 95%; /* Responsivo */
+  width: 100%;
+  max-width: 800px;
   justify-content: center;
 }
 
@@ -465,7 +482,7 @@ h1 {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -25px; /* Ajustado para el nuevo padding de navbar */
+  bottom: -25px;
   height: 2px;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   opacity: 0;
@@ -497,7 +514,7 @@ h1 {
 }
 
 .namescreen h1 {
-  font-size: 18px;
+  font-size: 20px;
   margin-bottom: 10px;
 }
 
@@ -543,37 +560,116 @@ h1 {
   margin-bottom: 6px;
 }
 
-.db-status {
+/* Badges de Estado del CRUD */
+.badge {
+  font-size: 10px;
   font-family: var(--mono);
-  font-size: 11px;
-  padding: 4px 10px;
-  border-radius: 12px;
-  margin-bottom: 16px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   display: inline-block;
-}
-.db-connected {
-  background: rgba(79, 191, 136, 0.15);
-  color: var(--good);
-  border: 1px solid rgba(79, 191, 136, 0.3);
-}
-.db-local {
-  background: rgba(224, 169, 79, 0.15);
-  color: var(--mid);
-  border: 1px solid rgba(224, 169, 79, 0.3);
+  text-align: center;
 }
 
-.settings-btn {
-  font-size: 11px;
-  color: var(--dim);
-  background: none;
-  border: 1px solid var(--line);
-  padding: 5px 10px;
-  border-radius: 14px;
-  cursor: pointer;
-  margin-left: 8px;
-  transition: all .18s ease;
+.badge.due {
+  background: rgba(79, 191, 136, 0.12);
+  color: var(--good);
+  border: 1px solid rgba(79, 191, 136, 0.25);
 }
-.settings-btn:hover {
-  color: var(--ink);
-  border-color: var(--accent);
+
+.badge.scheduled {
+  background: rgba(139, 147, 163, 0.1);
+  color: var(--dim);
+  border: 1px solid rgba(139, 147, 163, 0.18);
+}
+
+/* Adaptabilidad para Dispositivos Móviles */
+@media (max-width: 600px) {
+  body {
+    padding: 24px 16px 40px; /* Un poco más de aire lateral en móviles */
+  }
+
+  .navbar {
+    gap: 8px; /* Menos espacio entre botones en móviles muy angostos */
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+  }
+  
+  .navbtn {
+    font-size: 11px; /* Fuente ligeramente más chica para evitar desborde lateral */
+    padding: 4px 2px;
+  }
+  
+  .navbtn::after {
+    bottom: -17px;
+  }
+
+  .addbar {
+    padding: 24px 20px; /* Spacing cómodo */
+    margin-top: 24px;
+    border-radius: 16px;
+  }
+
+  .cardwrap {
+    min-height: 280px;
+  }
+
+  .card {
+    padding: 32px 20px;
+    font-size: 20px;
+    border-radius: 16px;
+  }
+
+  .card .tag {
+    top: 12px;
+    left: 14px;
+    font-size: 10px;
+  }
+
+  .answerbtn {
+    padding: 14px;
+    font-size: 13px;
+    margin-top: 16px;
+  }
+
+  .controls {
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .controls button {
+    padding: 12px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+
+  .deckbar {
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+
+  .deckbtn {
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+  
+  .listrow {
+    padding: 16px;
+    gap: 10px;
+  }
+  
+  .listrow .lr-actions {
+    margin-top: 8px;
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+  }
+  
+  .listrow .lr-actions button {
+    flex: 1;
+    text-align: center;
+    padding: 8px;
+  }
 }
