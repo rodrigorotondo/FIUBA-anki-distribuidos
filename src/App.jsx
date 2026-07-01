@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { getSupabaseClient, getSupabaseConfig } from './supabaseClient';
+import { supabase } from './supabaseClient';
 
 const CARDS_KEY = 'anki_cards_v1';
 const NAME_KEY = 'anki_username_v1';
@@ -17,16 +17,11 @@ export default function App() {
   const [nameInput, setNameInput] = useState('');
   const [cards, setCards] = useState([]);
   const [currentDeck, setCurrentDeck] = useState('Todos');
-  const [activeView, setActiveView] = useState('study'); // 'study' | 'add' | 'list' | 'settings'
+  const [activeView, setActiveView] = useState('study'); // 'study' | 'add' | 'list'
   const [flipped, setFlipped] = useState(false);
   const [idx, setIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
-
-  // --- Estados de base de datos ---
-  const [dbConfig, setDbConfig] = useState({ url: '', key: '', isConfigured: false });
-  const [inputDbUrl, setInputDbUrl] = useState('');
-  const [inputDbKey, setInputDbKey] = useState('');
-  const [dbSyncing, setDbSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   // --- Estados de formulario (Agregar Tarjeta) ---
   const [addDeckSelect, setAddDeckSelect] = useState('');
@@ -37,16 +32,70 @@ export default function App() {
   // --- Estados de edición en la lista ---
   const [editingId, setEditingId] = useState(null);
   const [editDeck, setEditDeck] = useState('');
+  const [editNewDeck, setEditNewDeck] = useState('');
   const [editFront, setEditFront] = useState('');
   const [editBack, setEditBack] = useState('');
 
-  // --- Cargar configuración de base de datos inicial ---
+  // --- Monitorear estado de red y sincronizar pendientes ---
   useEffect(() => {
-    const config = getSupabaseConfig();
-    setDbConfig(config);
-    setInputDbUrl(config.url);
-    setInputDbKey(config.key);
-  }, []);
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncPendingOperations();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    // Intentar sincronizar al inicio si estamos online
+    if (navigator.onLine) {
+      syncPendingOperations();
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [userName]);
+
+  // --- Sincronizar operaciones encoladas cuando falló la conexión ---
+  const syncPendingOperations = async () => {
+    if (!supabase || !navigator.onLine) return;
+
+    const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
+    if (!pendingRaw) return;
+
+    let pending = [];
+    try {
+      pending = JSON.parse(pendingRaw);
+    } catch (e) {
+      return;
+    }
+
+    if (pending.length === 0) return;
+
+    console.log('Sincronizando operaciones pendientes con Supabase:', pending);
+    const remaining = [];
+
+    for (const op of pending) {
+      try {
+        if (op.type === 'upsert') {
+          const { error } = await supabase.from('cards').upsert(op.card);
+          if (error) throw error;
+        } else if (op.type === 'delete') {
+          const { error } = await supabase.from('cards').delete().eq('id', op.id);
+          if (error) throw error;
+        }
+      } catch (e) {
+        console.error('Fallo al sincronizar operación pendiente, re-encolando:', e);
+        remaining.push(op);
+      }
+    }
+
+    localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(remaining));
+  };
 
   // --- Carga de datos inicial (Usuario y Tarjetas) ---
   useEffect(() => {
@@ -65,16 +114,19 @@ export default function App() {
       }
     };
     initData();
-  }, [dbConfig]); // Se recarga si cambia la config de DB
+  }, []);
 
   // --- Cargar tarjetas desde Supabase o LocalStorage ---
   const loadCards = async (user) => {
     setIsLoaded(false);
-    const supabase = getSupabaseClient();
 
     if (supabase) {
+      // Intentar limpiar pendientes antes de consultar para garantizar consistencia eventual (LWW)
+      if (navigator.onLine) {
+        await syncPendingOperations();
+      }
+
       try {
-        setDbSyncing(true);
         const { data, error } = await supabase
           .from('cards')
           .select('*')
@@ -83,20 +135,30 @@ export default function App() {
         if (error) throw error;
 
         if (data && data.length > 0) {
-          // Normalizar formato de due (convertir de string timestamp o número)
           const normalized = data.map(c => ({ ...c, due: Number(c.due) }));
           setCards(normalized);
+          
+          // Actualizar caché local
+          const localSaved = localStorage.getItem(CARDS_KEY);
+          let localParsed = localSaved ? JSON.parse(localSaved) : [];
+          // Filtrar otras tarjetas de otros usuarios y agregar estas
+          const otherUsersCards = localParsed.filter(c => c.user_name !== user);
+          localStorage.setItem(CARDS_KEY, JSON.stringify([...otherUsersCards, ...normalized]));
         } else {
-          // Si es un usuario nuevo en Supabase, inicializar con semillas y subirlas
+          // Inicializar con semillas si el usuario no tiene nada en la nube
           const seedCards = seed(user);
           setCards(seedCards);
           await supabase.from('cards').insert(seedCards);
+          
+          const localSaved = localStorage.getItem(CARDS_KEY);
+          let localParsed = localSaved ? JSON.parse(localSaved) : [];
+          const otherUsersCards = localParsed.filter(c => c.user_name !== user);
+          localStorage.setItem(CARDS_KEY, JSON.stringify([...otherUsersCards, ...seedCards]));
         }
       } catch (e) {
-        console.error('Error cargando de Supabase, usando LocalStorage:', e);
+        console.error('Error cargando de Supabase, usando LocalStorage de respaldo:', e);
         loadLocalCards(user);
       } finally {
-        setDbSyncing(false);
         setIsLoaded(true);
       }
     } else {
@@ -113,7 +175,6 @@ export default function App() {
     } catch (e) {
       parsed = seed(user);
     }
-    // Filtrar tarjetas del usuario local
     const userCards = parsed.filter(c => c.user_name === user);
     if (!userCards.length) {
       const seedCards = seed(user);
@@ -124,19 +185,9 @@ export default function App() {
     }
   };
 
-  // --- Guardar tarjeta individual (Inserción/Actualización) ---
+  // --- Guardar tarjeta individual (Inserción/Actualización tolerante a fallos) ---
   const syncSaveCard = async (card) => {
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      try {
-        const { error } = await supabase.from('cards').upsert(card);
-        if (error) throw error;
-      } catch (e) {
-        console.error('Error sincronizando upsert en Supabase:', e);
-      }
-    }
-    
-    // Guardar también en localStorage para consistencia offline
+    // 1. Guardar de inmediato en LocalStorage
     const saved = localStorage.getItem(CARDS_KEY);
     let parsed = saved ? JSON.parse(saved) : [];
     const index = parsed.findIndex(c => c.id === card.id);
@@ -146,24 +197,65 @@ export default function App() {
       parsed.push(card);
     }
     localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
-  };
 
-  // --- Borrar tarjeta individual ---
-  const syncDeleteCard = async (id) => {
-    const supabase = getSupabaseClient();
-    if (supabase) {
+    // 2. Intentar escribir en Supabase
+    let syncSuccess = false;
+    if (supabase && navigator.onLine) {
       try {
-        const { error } = await supabase.from('cards').delete().eq('id', id);
-        if (error) throw error;
+        const { error } = await supabase.from('cards').upsert(card);
+        if (!error) {
+          syncSuccess = true;
+        }
       } catch (e) {
-        console.error('Error eliminando de Supabase:', e);
+        console.error('Error al guardar en Supabase:', e);
       }
     }
-    
+
+    // 3. Si falló o estamos offline, agregar a la cola de pendientes
+    if (!syncSuccess) {
+      const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
+      let pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+      // Actualizar si ya estaba encolado
+      const pIdx = pending.findIndex(p => p.card && p.card.id === card.id);
+      if (pIdx >= 0) {
+        pending[pIdx] = { type: 'upsert', card };
+      } else {
+        pending.push({ type: 'upsert', card });
+      }
+      localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(pending));
+    }
+  };
+
+  // --- Borrar tarjeta individual (Borrado tolerante a fallos) ---
+  const syncDeleteCard = async (id) => {
+    // 1. Borrar de inmediato en LocalStorage
     const saved = localStorage.getItem(CARDS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved).filter(c => c.id !== id);
       localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
+    }
+
+    // 2. Intentar borrar en Supabase
+    let syncSuccess = false;
+    if (supabase && navigator.onLine) {
+      try {
+        const { error } = await supabase.from('cards').delete().eq('id', id);
+        if (!error) {
+          syncSuccess = true;
+        }
+      } catch (e) {
+        console.error('Error al borrar en Supabase:', e);
+      }
+    }
+
+    // 3. Si falló o estamos offline, encolar eliminación pendiente
+    if (!syncSuccess) {
+      const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
+      let pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+      // Limpiar upserts pendientes de este id para evitar colisiones e inyectar el borrado
+      const cleanPending = pending.filter(p => !(p.card && p.card.id === id));
+      cleanPending.push({ type: 'delete', id });
+      localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(cleanPending));
     }
   };
 
@@ -174,6 +266,18 @@ export default function App() {
     setUserName(trimmed);
     localStorage.setItem(NAME_KEY, trimmed);
     await loadCards(trimmed);
+  };
+
+  // --- Cambiar de Usuario ---
+  const handleChangeUser = () => {
+    localStorage.removeItem(NAME_KEY);
+    setUserName('');
+    setNameInput('');
+    setCards([]);
+    setCurrentDeck('Todos');
+    setIdx(0);
+    setFlipped(false);
+    setActiveView('study');
   };
 
   // --- Obtener mazos disponibles ---
@@ -291,6 +395,7 @@ export default function App() {
   const startEditing = (card) => {
     setEditingId(card.id);
     setEditDeck(card.deck);
+    setEditNewDeck('');
     setEditFront(card.front);
     setEditBack(card.back);
   };
@@ -300,9 +405,11 @@ export default function App() {
     const targetCard = cards.find(c => c.id === id);
     if (!targetCard) return;
 
+    const deck = editNewDeck.trim() || editDeck || 'General';
+
     const updatedCard = {
       ...targetCard,
-      deck: editDeck.trim() || 'General',
+      deck: deck,
       front: editFront.trim(),
       back: editBack.trim()
     };
@@ -312,26 +419,7 @@ export default function App() {
     setEditingId(null);
   };
 
-  // --- Guardar Credenciales de Supabase ---
-  const handleSaveDbSettings = (e) => {
-    e.preventDefault();
-    const url = inputDbUrl.trim();
-    const key = inputDbKey.trim();
 
-    if (url && key) {
-      localStorage.setItem('anki_supabase_url', url);
-      localStorage.setItem('anki_supabase_key', key);
-    } else {
-      localStorage.removeItem('anki_supabase_url');
-      localStorage.removeItem('anki_supabase_key');
-    }
-
-    // Forzar recreación del cliente y recarga de configuración
-    const config = getSupabaseConfig();
-    setDbConfig(config);
-    getSupabaseClient(true);
-    setActiveView('study');
-  };
 
   // --- Pantalla de carga ---
   if (!isLoaded) {
@@ -368,22 +456,6 @@ export default function App() {
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       
-      {/* Indicador de base de datos */}
-      <div>
-        {dbConfig.isConfigured ? (
-          <span className="db-status db-connected">
-            ☁️ Supabase Conectado {dbSyncing && '(Sincronizando...)'}
-          </span>
-        ) : (
-          <span className="db-status db-local">
-            💾 Modo Local (LocalStorage)
-          </span>
-        )}
-        <button className="settings-btn" onClick={() => setActiveView('settings')}>
-          ⚙️ Ajustes DB
-        </button>
-      </div>
-
       {/* Navegación */}
       <div className="navbar">
         <button
@@ -403,6 +475,12 @@ export default function App() {
           onClick={() => setActiveView('list')}
         >
           Ver todas
+        </button>
+        <button
+          className={`navbtn ${activeView === 'user' ? 'active' : ''}`}
+          onClick={() => setActiveView('user')}
+        >
+          Usuario
         </button>
       </div>
 
@@ -425,48 +503,6 @@ export default function App() {
         </div>
       )}
 
-      {/* VISTA: CONFIGURACIÓN DE BASE DE DATOS */}
-      {activeView === 'settings' && (
-        <div className="addbar">
-          <h2>Conectar con Supabase</h2>
-          <p style={{ fontSize: '12px', color: 'var(--dim)', lineHeight: '1.4', marginBottom: '16px' }}>
-            Ingresá tus credenciales para sincronizar tus tarjetas en la nube en tiempo real. 
-            Si las dejás en blanco, la app volverá al modo local (LocalStorage).
-          </p>
-          <form onSubmit={handleSaveDbSettings}>
-            <label style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--dim)', display: 'block', marginBottom: '6px' }}>
-              Supabase Project URL
-            </label>
-            <input
-              type="text"
-              placeholder="https://xxxxxx.supabase.co"
-              value={inputDbUrl}
-              onChange={(e) => setInputDbUrl(e.target.value)}
-            />
-            <label style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--dim)', display: 'block', marginBottom: '6px' }}>
-              Supabase Anon Key
-            </label>
-            <input
-              type="password"
-              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-              value={inputDbKey}
-              onChange={(e) => setInputDbKey(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
-              <button type="submit" style={{ flex: 1 }}>Guardar Configuración</button>
-              <button 
-                type="button" 
-                className="restart" 
-                style={{ flex: '0 0 auto', padding: '12px 18px', borderRadius: '12px' }} 
-                onClick={() => setActiveView('study')}
-              >
-                Volver
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {/* VISTA: ESTUDIAR */}
       {activeView === 'study' && (
         <div className="addbar stage">
@@ -474,9 +510,6 @@ export default function App() {
             <div className="counter">
               {queue.length > 0 ? `${idx + 1} / ${queue.length}` : ''}
             </div>
-            <button className="restart" onClick={handleRestartDeck}>
-              ↺ empezar de nuevo
-            </button>
           </div>
 
           <div className={`cardwrap ${flipped ? 'flipped' : ''}`} onClick={() => !flipped && setFlipped(true)}>
@@ -519,6 +552,12 @@ export default function App() {
 
           <div className="hint">
             de nuevo: repite pronto · difícil: en 1 día · fácil: espacia más
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '24px' }}>
+            <button className="restart" onClick={handleRestartDeck}>
+              ↺ reiniciar mazo
+            </button>
           </div>
         </div>
       )}
@@ -569,10 +608,19 @@ export default function App() {
                 <div key={card.id} className={`listrow ${editingId === card.id ? 'editing' : ''}`}>
                   {editingId === card.id ? (
                     <>
-                      <input
+                      <select
                         value={editDeck}
                         onChange={(e) => setEditDeck(e.target.value)}
-                        placeholder="Mazo"
+                      >
+                        <option value="">— seleccioná mazo —</option>
+                        {[...new Set(cards.map((c) => c.deck))].map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                      <input
+                        value={editNewDeck}
+                        onChange={(e) => setEditNewDeck(e.target.value)}
+                        placeholder="…o mazo nuevo"
                       />
                       <textarea
                         rows="2"
@@ -593,9 +641,11 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      <div className="lr-deck">{card.deck}</div>
-                      <div className="lr-front">{card.front}</div>
-                      <div className="lr-back">{card.back}</div>
+                      <div className="listrow-content">
+                        <div className="lr-deck">{card.deck}</div>
+                        <div className="lr-front">{card.front}</div>
+                        <div className="lr-back">{card.back}</div>
+                      </div>
                       <div className="lr-actions">
                         <button onClick={() => startEditing(card)}>Editar</button>
                         <button onClick={() => handleDeleteCard(card.id)}>Borrar</button>
@@ -606,6 +656,35 @@ export default function App() {
               ))
             )}
           </div>
+        </div>
+      )}
+      {/* VISTA: USUARIO */}
+      {activeView === 'user' && (
+        <div className="addbar">
+          <h2>Información de Usuario</h2>
+          <div style={{ margin: '24px 0', textAlign: 'center' }}>
+            <p style={{ fontSize: '16px' }}>
+              Conectado como: <strong style={{ color: 'var(--accent)' }}>{userName}</strong>
+            </p>
+            <p style={{ fontSize: '12px', color: 'var(--dim)', marginTop: '8px' }}>
+              Tus tarjetas están sincronizadas con la base de datos de Supabase bajo este nombre.
+            </p>
+          </div>
+          <button 
+            onClick={handleChangeUser} 
+            style={{
+              background: 'linear-gradient(90deg, var(--bad), var(--mid))',
+              color: 'var(--bg1)',
+              fontWeight: 'bold',
+              width: '100%',
+              padding: '14px',
+              border: 'none',
+              borderRadius: '12px',
+              cursor: 'pointer'
+            }}
+          >
+            Cambiar de Usuario
+          </button>
         </div>
       )}
     </div>

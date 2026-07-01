@@ -80,7 +80,8 @@ h1 {
   gap: 10px; /* Más espacio entre botones de mazo */
   flex-wrap: wrap;
   margin-bottom: 32px;
-  max-width: 600px; /* Ajustado al nuevo ancho */
+  width: 800px; /* Ancho fijo */
+  max-width: 95%; /* Responsivo en móviles */
   justify-content: center;
   animation: floatIn .5s ease .1s both;
 }
@@ -126,24 +127,25 @@ h1 {
 }
 
 .restart {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--dim);
   background: none;
-  border: 1px solid var(--line);
-  padding: 6px 12px;
-  border-radius: 16px;
+  border: none;
+  padding: 4px 8px;
   cursor: pointer;
+  opacity: 0.55;
   transition: all .18s ease;
 }
 
 .restart:hover {
-  color: var(--ink);
-  border-color: var(--accent2);
+  color: var(--accent2);
+  opacity: 0.9;
 }
 
 .cardwrap {
   position: relative;
-  min-height: 320px; /* Aumentado de 250px para dar más aire vertical */
+  width: 100%;
+  min-height: 360px; /* Aumentado de 320px para mayor amplitud */
   perspective: 1400px;
 }
 
@@ -159,7 +161,7 @@ h1 {
   justify-content: center;
   text-align: center;
   padding: 48px 36px; /* Más padding interno */
-  font-size: 24px; /* Letras más grandes */
+  font-size: 26px; /* Letras más grandes para la tarjeta */
   font-weight: 500;
   line-height: 1.5;
   user-select: none;
@@ -273,9 +275,9 @@ h1 {
 
 .addbar {
   margin-top: 44px;
-  width: 100%;
-  max-width: 600px; /* Cambiado a 600px */
-  padding: 32px; /* Más padding para respirar */
+  width: 800px; /* Ancho fijo agradable */
+  max-width: 95%; /* Responsivo en móviles */
+  padding: 36px; /* Más padding para respirar */
   border-radius: 20px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -341,9 +343,44 @@ h1 {
 .listrow {
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 16px;
+  padding: 20px;
   margin-bottom: 14px;
   background: var(--bg1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.listrow:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+@media (min-width: 600px) {
+  .listrow:not(.editing) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  
+  .listrow-content {
+    display: grid;
+    grid-template-columns: 120px 1fr 1fr;
+    gap: 20px;
+    flex: 1;
+    align-items: center;
+  }
+  
+  .listrow-content .lr-deck {
+    margin-bottom: 0;
+  }
+  
+  .listrow-content .lr-front,
+  .listrow-content .lr-back {
+    margin-bottom: 0;
+  }
 }
 
 .listrow .lr-deck {
@@ -352,7 +389,7 @@ h1 {
   letter-spacing: .1em;
   color: var(--dim);
   text-transform: uppercase;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 .listrow .lr-front {
@@ -406,8 +443,8 @@ h1 {
   padding: 0 0 24px;
   margin-bottom: 36px;
   border-bottom: 1px solid var(--line);
-  width: 100%;
-  max-width: 600px; /* Ancho ampliado */
+  width: 800px; /* Ancho fijo */
+  max-width: 95%; /* Responsivo */
   justify-content: center;
 }
 
