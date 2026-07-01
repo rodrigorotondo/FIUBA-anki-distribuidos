@@ -16,8 +16,16 @@ export default function App() {
   const [userName, setUserName] = useState('');
   const [nameInput, setNameInput] = useState('');
   const [cards, setCards] = useState([]);
-  const [currentDeck, setCurrentDeck] = useState('Todos');
-  const [activeView, setActiveView] = useState('study'); // 'study' | 'add' | 'list'
+  const [currentDeck, setCurrentDeck] = useState(() => localStorage.getItem('anki_current_deck') || 'Todos');
+  const [activeView, setActiveView] = useState(() => localStorage.getItem('anki_active_view') || 'study'); // 'study' | 'add' | 'list'
+
+  useEffect(() => {
+    localStorage.setItem('anki_current_deck', currentDeck);
+  }, [currentDeck]);
+
+  useEffect(() => {
+    localStorage.setItem('anki_active_view', activeView);
+  }, [activeView]);
   const [flipped, setFlipped] = useState(false);
   const [idx, setIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -271,6 +279,8 @@ export default function App() {
   // --- Cambiar de Usuario ---
   const handleChangeUser = () => {
     localStorage.removeItem(NAME_KEY);
+    localStorage.removeItem('anki_active_view');
+    localStorage.removeItem('anki_current_deck');
     setUserName('');
     setNameInput('');
     setCards([]);
