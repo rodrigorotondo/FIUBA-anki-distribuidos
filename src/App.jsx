@@ -146,22 +146,15 @@ export default function App() {
           const normalized = data.map(c => ({ ...c, due: Number(c.due) }));
           setCards(normalized);
           
-          // Actualizar caché local
-          const localSaved = localStorage.getItem(CARDS_KEY);
-          let localParsed = localSaved ? JSON.parse(localSaved) : [];
-          // Filtrar otras tarjetas de otros usuarios y agregar estas
-          const otherUsersCards = localParsed.filter(c => c.user_name !== user);
-          localStorage.setItem(CARDS_KEY, JSON.stringify([...otherUsersCards, ...normalized]));
+          // Actualizar caché local de forma global
+          localStorage.setItem(CARDS_KEY, JSON.stringify(normalized));
         } else {
-          // Inicializar con semillas si el usuario no tiene nada en la nube
+          // Inicializar con semillas si la nube está completamente vacía
           const seedCards = seed(user);
           setCards(seedCards);
           await supabase.from('cards').insert(seedCards);
           
-          const localSaved = localStorage.getItem(CARDS_KEY);
-          let localParsed = localSaved ? JSON.parse(localSaved) : [];
-          const otherUsersCards = localParsed.filter(c => c.user_name !== user);
-          localStorage.setItem(CARDS_KEY, JSON.stringify([...otherUsersCards, ...seedCards]));
+          localStorage.setItem(CARDS_KEY, JSON.stringify(seedCards));
         }
       } catch (e) {
         console.error('Error cargando de Supabase, usando LocalStorage de respaldo:', e);
@@ -179,17 +172,17 @@ export default function App() {
     const saved = localStorage.getItem(CARDS_KEY);
     let parsed = [];
     try {
-      parsed = saved ? JSON.parse(saved) : seed(user);
+      parsed = saved ? JSON.parse(saved) : [];
     } catch (e) {
-      parsed = seed(user);
+      parsed = [];
     }
-    const userCards = parsed.filter(c => c.user_name === user);
-    if (!userCards.length) {
+    
+    if (!parsed.length) {
       const seedCards = seed(user);
       setCards(seedCards);
-      localStorage.setItem(CARDS_KEY, JSON.stringify([...parsed, ...seedCards]));
+      localStorage.setItem(CARDS_KEY, JSON.stringify(seedCards));
     } else {
-      setCards(userCards);
+      setCards(parsed);
     }
   };
 
