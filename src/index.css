@@ -51,16 +51,16 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 40px 16px 60px;
+  padding: 60px 24px 80px; /* Más aire en los extremos */
 }
 
 h1 {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: .14em;
+  font-size: 16px; /* Ligeramente más grande */
+  font-weight: 700;
+  letter-spacing: .16em;
   text-transform: uppercase;
   color: var(--ink);
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   animation: floatIn .5s ease both;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   -webkit-background-clip: text;
@@ -69,28 +69,28 @@ h1 {
 }
 
 .sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
-  margin-bottom: 26px;
+  margin-bottom: 36px; /* Más separación */
   animation: floatIn .5s ease .05s both;
 }
 
 .deckbar {
   display: flex;
-  gap: 8px;
+  gap: 10px; /* Más espacio entre botones de mazo */
   flex-wrap: wrap;
-  margin-bottom: 22px;
-  max-width: 480px;
+  margin-bottom: 32px;
+  max-width: 600px; /* Ajustado al nuevo ancho */
   justify-content: center;
   animation: floatIn .5s ease .1s both;
 }
 
 .deckbtn {
-  font-size: 12px;
-  padding: 7px 13px;
+  font-size: 13px;
+  padding: 8px 16px; /* Más espacioso */
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 20px;
+  border-radius: 24px;
   cursor: pointer;
   color: var(--dim);
   transition: all .18s ease;
@@ -110,7 +110,7 @@ h1 {
 
 .stage {
   width: 100%;
-  max-width: 460px;
+  max-width: 600px; /* Cambiado de 460px para mayor amplitud */
   perspective: 1400px;
   animation: floatIn .5s ease .15s both;
 }
@@ -119,22 +119,22 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .counter {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
   font-family: var(--mono);
 }
 
 .restart {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--dim);
   background: none;
   border: 1px solid var(--line);
-  padding: 5px 10px;
-  border-radius: 14px;
+  padding: 6px 12px;
+  border-radius: 16px;
   cursor: pointer;
   transition: all .18s ease;
 }
@@ -146,7 +146,7 @@ h1 {
 
 .cardwrap {
   position: relative;
-  min-height: 250px;
+  min-height: 320px; /* Aumentado de 250px para dar más aire vertical */
   perspective: 1400px;
 }
 
@@ -155,16 +155,16 @@ h1 {
   inset: 0;
   background: linear-gradient(160deg, var(--panel2), var(--panel));
   border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 18px 40px -20px rgba(0,0,0,.6);
+  border-radius: 20px; /* Bordes más redondeados */
+  box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 48px -20px rgba(0,0,0,.7);
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 36px 26px;
-  font-size: 21px;
+  padding: 48px 36px; /* Más padding interno */
+  font-size: 24px; /* Letras más grandes */
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.5;
   user-select: none;
   transform-style: preserve-3d;
   backface-visibility: hidden;
@@ -186,25 +186,25 @@ h1 {
 
 .card .tag {
   position: absolute;
-  top: 14px;
-  left: 16px;
+  top: 18px;
+  left: 20px;
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .12em;
   color: var(--dim);
   text-transform: uppercase;
 }
 
 .answerbtn {
-  margin-top: 16px;
+  margin-top: 24px; /* Más separación */
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 15px;
+  padding: 18px; /* Botón más grande */
   border: none;
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
-  letter-spacing: .03em;
+  letter-spacing: .04em;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   color: #0f1115;
   transition: transform .15s ease, filter .15s ease;
@@ -222,18 +222,18 @@ h1 {
 
 .controls {
   display: flex;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 12px; /* Más espacio entre controles */
+  margin-top: 24px;
   animation: floatIn .3s ease both;
 }
 
 .controls button {
   flex: 1;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 13px;
+  padding: 16px; /* Más grande */
   border: none;
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
   color: #0f1115;
   transition: transform .15s ease, filter .15s ease;
@@ -254,54 +254,54 @@ h1 {
 
 .hint {
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--dim);
-  margin-top: 12px;
+  margin-top: 18px;
   opacity: .7;
 }
 
 .empty {
-  font-size: 13px;
+  font-size: 14px;
   text-align: center;
   color: var(--dim);
-  padding: 20px 10px;
+  padding: 30px 15px;
   animation: floatIn .4s ease both;
 }
 
 .empty .big {
-  font-size: 28px;
+  font-size: 32px;
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .addbar {
   margin-top: 44px;
   width: 100%;
-  max-width: 460px;
-  padding: 22px;
-  border-radius: 16px;
+  max-width: 600px; /* Cambiado a 600px */
+  padding: 32px; /* Más padding para respirar */
+  border-radius: 20px;
   background: var(--panel);
   border: 1px solid var(--line);
   animation: floatIn .5s ease .2s both;
 }
 
 .addbar h2 {
-  font-size: 12px;
+  font-size: 13px;
   text-transform: uppercase;
-  letter-spacing: .1em;
+  letter-spacing: .12em;
   color: var(--dim);
-  margin: 0 0 14px;
+  margin: 0 0 18px;
   font-weight: 600;
 }
 
 .addbar input, .addbar select, .addbar textarea {
   width: 100%;
   font-family: var(--sans);
-  font-size: 14px;
-  padding: 11px 12px;
-  margin-bottom: 10px;
+  font-size: 15px;
+  padding: 13px 14px;
+  margin-bottom: 14px; /* Más espaciado entre inputs */
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--bg1);
   color: var(--ink);
   transition: border-color .15s ease, box-shadow .15s ease;
@@ -325,13 +325,13 @@ h1 {
 
 .addbar button {
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 12px;
+  padding: 14px;
   border: none;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   color: #0f1115;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
   transition: transform .15s ease, filter .15s ease;
 }
@@ -343,47 +343,49 @@ h1 {
 
 .listrow {
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
-  margin-bottom: 10px;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
   background: var(--bg1);
 }
 
 .listrow .lr-deck {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .1em;
   color: var(--dim);
   text-transform: uppercase;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .listrow .lr-front {
-  font-size: 14px;
-  margin-bottom: 2px;
+  font-size: 15px;
+  margin-bottom: 4px;
+  font-weight: 500;
 }
 
 .listrow .lr-back {
-  font-size: 13px;
-  color: var(--dim);
+  font-size: 14px;
+  color: var(--accent); /* Dorado o acento para diferenciar */
 }
 
 .listrow .lr-actions {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .listrow .lr-actions button {
   flex: none;
   width: auto;
-  padding: 5px 10px;
-  font-size: 11px;
-  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 10px;
   background: var(--panel2);
   color: var(--ink);
   border: 1px solid var(--line);
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 
 .listrow .lr-actions button:hover {
@@ -391,31 +393,31 @@ h1 {
 }
 
 .listrow.editing textarea {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .emptylist {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
   text-align: center;
-  padding: 20px;
+  padding: 30px;
 }
 
 .navbar {
   display: flex;
-  gap: 22px;
-  padding: 0 0 18px;
-  margin-bottom: 26px;
+  gap: 32px; /* Aumentado para mayor amplitud */
+  padding: 0 0 24px;
+  margin-bottom: 36px;
   border-bottom: 1px solid var(--line);
   width: 100%;
-  max-width: 460px;
+  max-width: 600px; /* Ancho ampliado */
   justify-content: center;
 }
 
 .navbtn {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 4px 2px;
+  padding: 4px 6px;
   border: none;
   background: none;
   color: var(--dim);
@@ -429,7 +431,7 @@ h1 {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -19px;
+  bottom: -25px; /* Ajustado para el nuevo padding de navbar */
   height: 2px;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   opacity: 0;
@@ -455,31 +457,31 @@ h1 {
   align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 400px;
+  max-width: 440px;
   animation: floatIn .5s ease both;
   text-align: center;
 }
 
 .namescreen h1 {
-  font-size: 16px;
-  margin-bottom: 8px;
+  font-size: 18px;
+  margin-bottom: 10px;
 }
 
 .namescreen p {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
-  margin: 0 0 22px;
+  margin: 0 0 26px;
 }
 
 .namescreen input {
   width: 100%;
-  font-size: 15px;
-  padding: 13px 14px;
+  font-size: 16px;
+  padding: 15px 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--panel);
   color: var(--ink);
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   text-align: center;
 }
 
@@ -491,18 +493,53 @@ h1 {
 
 .namescreen button {
   width: 100%;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  padding: 13px;
+  padding: 15px;
   border: none;
-  border-radius: 10px;
+  border-radius: 12px;
   background: linear-gradient(90deg, var(--accent), var(--accent2));
   color: #0f1115;
   cursor: pointer;
 }
 
 .greet {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.db-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  display: inline-block;
+}
+.db-connected {
+  background: rgba(79, 191, 136, 0.15);
+  color: var(--good);
+  border: 1px solid rgba(79, 191, 136, 0.3);
+}
+.db-local {
+  background: rgba(224, 169, 79, 0.15);
+  color: var(--mid);
+  border: 1px solid rgba(224, 169, 79, 0.3);
+}
+
+.settings-btn {
+  font-size: 11px;
+  color: var(--dim);
+  background: none;
+  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border-radius: 14px;
+  cursor: pointer;
+  margin-left: 8px;
+  transition: all .18s ease;
+}
+.settings-btn:hover {
+  color: var(--ink);
+  border-color: var(--accent);
 }

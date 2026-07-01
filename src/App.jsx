@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getSupabaseClient, getSupabaseConfig } from './supabaseClient';
 
 const CARDS_KEY = 'anki_cards_v1';
 const NAME_KEY = 'anki_username_v1';
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-const seed = () => [
-  { id: uid(), deck: 'General', front: '¿Capital de Francia?', back: 'París', due: 0, interval: 0 },
-  { id: uid(), deck: 'General', front: '2 + 2', back: '4', due: 0, interval: 0 },
+const seed = (user) => [
+  { id: uid(), user_name: user, deck: 'General', front: '¿Capital de Francia?', back: 'París', due: 0, interval: 0 },
+  { id: uid(), user_name: user, deck: 'General', front: '2 + 2', back: '4', due: 0, interval: 0 },
 ];
 
 export default function App() {
@@ -16,10 +17,16 @@ export default function App() {
   const [nameInput, setNameInput] = useState('');
   const [cards, setCards] = useState([]);
   const [currentDeck, setCurrentDeck] = useState('Todos');
-  const [activeView, setActiveView] = useState('study'); // 'study' | 'add' | 'list'
+  const [activeView, setActiveView] = useState('study'); // 'study' | 'add' | 'list' | 'settings'
   const [flipped, setFlipped] = useState(false);
   const [idx, setIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  // --- Estados de base de datos ---
+  const [dbConfig, setDbConfig] = useState({ url: '', key: '', isConfigured: false });
+  const [inputDbUrl, setInputDbUrl] = useState('');
+  const [inputDbKey, setInputDbKey] = useState('');
+  const [dbSyncing, setDbSyncing] = useState(false);
 
   // --- Estados de formulario (Agregar Tarjeta) ---
   const [addDeckSelect, setAddDeckSelect] = useState('');
@@ -33,54 +40,131 @@ export default function App() {
   const [editFront, setEditFront] = useState('');
   const [editBack, setEditBack] = useState('');
 
-  // --- Abstracción de Storage compatible ---
-  const getStorage = async (key) => {
-    if (window.storage) {
-      try {
-        const res = await window.storage.get(key);
-        return res ? res.value : null;
-      } catch (e) {
-        return localStorage.getItem(key);
-      }
-    }
-    return localStorage.getItem(key);
-  };
-
-  const setStorage = async (key, val) => {
-    if (window.storage) {
-      try {
-        await window.storage.set(key, val);
-        return;
-      } catch (e) {}
-    }
-    localStorage.setItem(key, val);
-  };
-
-  // --- Carga inicial ---
+  // --- Cargar configuración de base de datos inicial ---
   useEffect(() => {
-    const init = async () => {
-      const savedName = await getStorage(NAME_KEY);
-      if (savedName) {
-        setUserName(savedName);
-      }
-      const savedCards = await getStorage(CARDS_KEY);
-      let parsedCards = [];
-      try {
-        parsedCards = savedCards ? JSON.parse(savedCards) : seed();
-      } catch (e) {
-        parsedCards = seed();
-      }
-      if (!parsedCards.length) parsedCards = seed();
-      setCards(parsedCards);
-      setIsLoaded(true);
-    };
-    init();
+    const config = getSupabaseConfig();
+    setDbConfig(config);
+    setInputDbUrl(config.url);
+    setInputDbKey(config.key);
   }, []);
 
-  // --- Guardar tarjetas cuando cambian ---
-  const saveCards = async (updatedCards) => {
-    setCards(updatedCards);
-    await setStorage(CARDS_KEY, JSON.stringify(updatedCards));
+  // --- Carga de datos inicial (Usuario y Tarjetas) ---
+  useEffect(() => {
+    const initData = async () => {
+      const savedName = localStorage.getItem(NAME_KEY);
+      let activeUser = '';
+      if (savedName) {
+        setUserName(savedName);
+        activeUser = savedName;
+      }
+      
+      if (activeUser) {
+        await loadCards(activeUser);
+      } else {
+        setIsLoaded(true);
+      }
+    };
+    initData();
+  }, [dbConfig]); // Se recarga si cambia la config de DB
+
+  // --- Cargar tarjetas desde Supabase o LocalStorage ---
+  const loadCards = async (user) => {
+    setIsLoaded(false);
+    const supabase = getSupabaseClient();
+
+    if (supabase) {
+      try {
+        setDbSyncing(true);
+        const { data, error } = await supabase
+          .from('cards')
+          .select('*')
+          .eq('user_name', user);
+        
+        if (error) throw error;
+
+        if (data && data.length > 0) {
+          // Normalizar formato de due (convertir de string timestamp o número)
+          const normalized = data.map(c => ({ ...c, due: Number(c.due) }));
+          setCards(normalized);
+        } else {
+          // Si es un usuario nuevo en Supabase, inicializar con semillas y subirlas
+          const seedCards = seed(user);
+          setCards(seedCards);
+          await supabase.from('cards').insert(seedCards);
+        }
+      } catch (e) {
+        console.error('Error cargando de Supabase, usando LocalStorage:', e);
+        loadLocalCards(user);
+      } finally {
+        setDbSyncing(false);
+        setIsLoaded(true);
+      }
+    } else {
+      loadLocalCards(user);
+      setIsLoaded(true);
+    }
+  };
+
+  const loadLocalCards = (user) => {
+    const saved = localStorage.getItem(CARDS_KEY);
+    let parsed = [];
+    try {
+      parsed = saved ? JSON.parse(saved) : seed(user);
+    } catch (e) {
+      parsed = seed(user);
+    }
+    // Filtrar tarjetas del usuario local
+    const userCards = parsed.filter(c => c.user_name === user);
+    if (!userCards.length) {
+      const seedCards = seed(user);
+      setCards(seedCards);
+      localStorage.setItem(CARDS_KEY, JSON.stringify([...parsed, ...seedCards]));
+    } else {
+      setCards(userCards);
+    }
+  };
+
+  // --- Guardar tarjeta individual (Inserción/Actualización) ---
+  const syncSaveCard = async (card) => {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { error } = await supabase.from('cards').upsert(card);
+        if (error) throw error;
+      } catch (e) {
+        console.error('Error sincronizando upsert en Supabase:', e);
+      }
+    }
+    
+    // Guardar también en localStorage para consistencia offline
+    const saved = localStorage.getItem(CARDS_KEY);
+    let parsed = saved ? JSON.parse(saved) : [];
+    const index = parsed.findIndex(c => c.id === card.id);
+    if (index >= 0) {
+      parsed[index] = card;
+    } else {
+      parsed.push(card);
+    }
+    localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
+  };
+
+  // --- Borrar tarjeta individual ---
+  const syncDeleteCard = async (id) => {
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { error } = await supabase.from('cards').delete().eq('id', id);
+        if (error) throw error;
+      } catch (e) {
+        console.error('Error eliminando de Supabase:', e);
+      }
+    }
+    
+    const saved = localStorage.getItem(CARDS_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved).filter(c => c.id !== id);
+      localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
+    }
   };
 
   // --- Registro de nombre ---
@@ -88,7 +172,8 @@ export default function App() {
     const trimmed = nameInput.trim();
     if (!trimmed) return;
     setUserName(trimmed);
-    await setStorage(NAME_KEY, trimmed);
+    localStorage.setItem(NAME_KEY, trimmed);
+    await loadCards(trimmed);
   };
 
   // --- Obtener mazos disponibles ---
@@ -116,11 +201,13 @@ export default function App() {
   const handleRestartDeck = async () => {
     const updated = cards.map((c) => {
       if (currentDeck === 'Todos' || c.deck === currentDeck) {
-        return { ...c, due: 0, interval: 0 };
+        const updatedCard = { ...c, due: 0, interval: 0 };
+        syncSaveCard(updatedCard);
+        return updatedCard;
       }
       return c;
     });
-    await saveCards(updated);
+    setCards(updated);
     setIdx(0);
     setFlipped(false);
   };
@@ -137,7 +224,7 @@ export default function App() {
 
     if (rating === 0) {
       newInterval = 0;
-      newDue = now + 5 * 60000; // 5 minutos
+      newDue = now + 5 * 60000; // Repetir en 5 minutos
     } else if (rating === 1) {
       newInterval = 1;
       newDue = now + day; // 1 día
@@ -146,17 +233,18 @@ export default function App() {
       newDue = now + newInterval * day;
     }
 
-    const updated = cards.map((c) => {
-      if (c.id === currentCard.id) {
-        return { ...c, interval: newInterval, due: newDue };
-      }
-      return c;
-    });
-
-    await saveCards(updated);
+    const updatedCard = { ...currentCard, interval: newInterval, due: newDue };
+    
+    // Actualizar estado en memoria
+    const updatedCards = cards.map((c) => (c.id === currentCard.id ? updatedCard : c));
+    setCards(updatedCards);
+    
+    // Guardar en Supabase / LocalStorage
+    await syncSaveCard(updatedCard);
+    
     setFlipped(false);
     
-    // Avanzar o reiniciar índice
+    // Si la cola va a achicarse, el índice se ajustará solo.
     if (idx + 1 >= queue.length - 1) {
       setIdx(0);
     }
@@ -172,6 +260,7 @@ export default function App() {
 
     const newCard = {
       id: uid(),
+      user_name: userName,
       deck,
       front,
       back,
@@ -179,8 +268,8 @@ export default function App() {
       interval: 0
     };
 
-    const updated = [...cards, newCard];
-    await saveCards(updated);
+    setCards([...cards, newCard]);
+    await syncSaveCard(newCard);
 
     // Resetear formulario
     setFrontText('');
@@ -194,8 +283,8 @@ export default function App() {
 
   // --- Borrar Tarjeta ---
   const handleDeleteCard = async (id) => {
-    const updated = cards.filter((c) => c.id !== id);
-    await saveCards(updated);
+    setCards(cards.filter((c) => c.id !== id));
+    await syncDeleteCard(id);
   };
 
   // --- Iniciar Edición ---
@@ -208,24 +297,52 @@ export default function App() {
 
   // --- Guardar Edición ---
   const handleSaveEdit = async (id) => {
-    const updated = cards.map((c) => {
-      if (c.id === id) {
-        return {
-          ...c,
-          deck: editDeck.trim() || 'General',
-          front: editFront.trim(),
-          back: editBack.trim(),
-        };
-      }
-      return c;
-    });
-    await saveCards(updated);
+    const targetCard = cards.find(c => c.id === id);
+    if (!targetCard) return;
+
+    const updatedCard = {
+      ...targetCard,
+      deck: editDeck.trim() || 'General',
+      front: editFront.trim(),
+      back: editBack.trim()
+    };
+
+    setCards(cards.map((c) => (c.id === id ? updatedCard : c)));
+    await syncSaveCard(updatedCard);
     setEditingId(null);
+  };
+
+  // --- Guardar Credenciales de Supabase ---
+  const handleSaveDbSettings = (e) => {
+    e.preventDefault();
+    const url = inputDbUrl.trim();
+    const key = inputDbKey.trim();
+
+    if (url && key) {
+      localStorage.setItem('anki_supabase_url', url);
+      localStorage.setItem('anki_supabase_key', key);
+    } else {
+      localStorage.removeItem('anki_supabase_url');
+      localStorage.removeItem('anki_supabase_key');
+    }
+
+    // Forzar recreación del cliente y recarga de configuración
+    const config = getSupabaseConfig();
+    setDbConfig(config);
+    getSupabaseClient(true);
+    setActiveView('study');
   };
 
   // --- Pantalla de carga ---
   if (!isLoaded) {
-    return <div className="empty">Cargando...</div>;
+    return (
+      <div className="namescreen">
+        <div className="empty">
+          <span className="big">🔄</span>
+          Cargando datos y sincronizando...
+        </div>
+      </div>
+    );
   }
 
   // --- Pantalla de registro de nombre ---
@@ -251,6 +368,22 @@ export default function App() {
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       
+      {/* Indicador de base de datos */}
+      <div>
+        {dbConfig.isConfigured ? (
+          <span className="db-status db-connected">
+            ☁️ Supabase Conectado {dbSyncing && '(Sincronizando...)'}
+          </span>
+        ) : (
+          <span className="db-status db-local">
+            💾 Modo Local (LocalStorage)
+          </span>
+        )}
+        <button className="settings-btn" onClick={() => setActiveView('settings')}>
+          ⚙️ Ajustes DB
+        </button>
+      </div>
+
       {/* Navegación */}
       <div className="navbar">
         <button
@@ -289,6 +422,48 @@ export default function App() {
               {d}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* VISTA: CONFIGURACIÓN DE BASE DE DATOS */}
+      {activeView === 'settings' && (
+        <div className="addbar">
+          <h2>Conectar con Supabase</h2>
+          <p style={{ fontSize: '12px', color: 'var(--dim)', lineHeight: '1.4', marginBottom: '16px' }}>
+            Ingresá tus credenciales para sincronizar tus tarjetas en la nube en tiempo real. 
+            Si las dejás en blanco, la app volverá al modo local (LocalStorage).
+          </p>
+          <form onSubmit={handleSaveDbSettings}>
+            <label style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--dim)', display: 'block', marginBottom: '6px' }}>
+              Supabase Project URL
+            </label>
+            <input
+              type="text"
+              placeholder="https://xxxxxx.supabase.co"
+              value={inputDbUrl}
+              onChange={(e) => setInputDbUrl(e.target.value)}
+            />
+            <label style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--dim)', display: 'block', marginBottom: '6px' }}>
+              Supabase Anon Key
+            </label>
+            <input
+              type="password"
+              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+              value={inputDbKey}
+              onChange={(e) => setInputDbKey(e.target.value)}
+            />
+            <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+              <button type="submit" style={{ flex: 1 }}>Guardar Configuración</button>
+              <button 
+                type="button" 
+                className="restart" 
+                style={{ flex: '0 0 auto', padding: '12px 18px', borderRadius: '12px' }} 
+                onClick={() => setActiveView('study')}
+              >
+                Volver
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
