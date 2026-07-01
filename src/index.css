@@ -51,7 +51,25 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 60px 24px 80px;
+  padding: 96px 24px 80px;
+}
+
+.syncbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--dim);
+  padding: 14px 20px;
+  background: rgba(15, 17, 21, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line);
 }
 
 #root {
@@ -115,6 +133,63 @@ h1 {
   border-color: var(--accent);
   color: var(--ink);
   background: rgba(124, 158, 255, 0.14);
+}
+
+/* Botones de selección "a color", usados en Gráficos (participante), Apuntes (clase)
+   y Ver todas (filtro de mazo): mismo tamaño entre sí (grilla, no solo por fila) y
+   mismo estilo de color: el elegido resalta, el resto se ve grisáceo/deshabilitado */
+.togglebar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+/* Variante apilada (Apuntes): un botón por fila, ocupando todo el ancho */
+.togglebar.togglebar-stacked {
+  grid-template-columns: 1fr;
+}
+
+.togglebar-stacked .togglebtn {
+  text-align: left;
+  white-space: normal;
+}
+
+.addbar .togglebtn {
+  width: 100%; /* pisa el "width: 100%" de .addbar button (mismo valor, para evitar sorpresas) */
+  font-size: 13px;
+  font-weight: 600;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--bg1);
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--dim);
+  opacity: 0.45;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: all .18s ease;
+}
+
+.togglebtn:hover {
+  opacity: 0.8;
+}
+
+.togglebtn.active {
+  opacity: 1;
+  border-color: transparent;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  color: #0f1115;
+}
+
+/* Apuntes: la clase seleccionada se marca sin cambiar el fondo (solo borde/texto) */
+.notebtn.active {
+  background: var(--bg1);
+  border-color: var(--accent);
+  color: var(--accent2);
 }
 
 .stage {
@@ -210,6 +285,16 @@ h1 {
   text-transform: uppercase;
 }
 
+.ratedBadge {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--good);
+}
+
 .answerbtn {
   margin: 24px auto 0;
   width: 100%;
@@ -270,6 +355,24 @@ h1 {
 .b-bad { background: var(--bad); }
 .b-mid { background: var(--mid); }
 .b-good { background: var(--good); }
+
+.ratedBlock {
+  margin: 24px auto 0;
+  width: 100%;
+  max-width: 800px;
+  text-align: center;
+  animation: floatIn .3s ease both;
+}
+
+.ratedBlock-label {
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 14px;
+}
+
+.ratedBlock-label strong {
+  color: var(--ink);
+}
 
 .hint {
   text-align: center;
@@ -364,6 +467,33 @@ h1 {
   transform: translateY(-1px);
 }
 
+.addbar button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+.addbar .deckbar button {
+  width: auto;
+}
+
+.addbar button.linklike {
+  width: auto;
+  background: none;
+  color: var(--dim);
+  font-weight: 500;
+  padding: 4px 0 14px;
+  margin-top: -4px;
+  text-decoration: underline;
+}
+
+.addbar button.linklike:hover {
+  filter: none;
+  transform: none;
+  color: var(--accent);
+}
+
 .listrow {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -408,13 +538,66 @@ h1 {
   }
 }
 
+/* Grilla de 3 por fila (tarjetas y mazos) en pantallas con espacio suficiente.
+   El selector con #listContainer tiene más especificidad que las reglas de
+   arriba, así que gana sin importar el orden y sin usar !important. */
+@media (min-width: 768px) {
+  #listContainer {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+
+  #listContainer .listrow {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 0;
+  }
+
+  #listContainer .listrow-content {
+    display: block;
+  }
+
+  #listContainer .lr-actions {
+    margin-top: 4px;
+  }
+
+  #listContainer .listrow.editing {
+    grid-column: 1 / -1;
+  }
+}
+
 .listrow .lr-deck {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: .1em;
   color: var(--dim);
   text-transform: uppercase;
   margin-bottom: 4px;
+}
+
+/* Nombre del mazo en "Ver todas": destacado en una placa propia, más grande que el autor */
+.lr-deck-badge {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--accent);
+  background: rgba(124, 158, 255, 0.14);
+  border: 1px solid rgba(124, 158, 255, 0.3);
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+
+.lr-author {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--dim);
 }
 
 .listrow .lr-front {
@@ -593,10 +776,178 @@ h1 {
   border: 1px solid rgba(139, 147, 163, 0.18);
 }
 
+/* Pestaña de Gráficos: progreso total y por mazo */
+.progressblock {
+  margin-bottom: 28px;
+}
+
+.progressblock-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.progressblock-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.progressblock-count {
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--dim);
+}
+
+.progressbar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg1);
+  border: 1px solid var(--line);
+}
+
+.progressbar-seg {
+  height: 100%;
+  transition: width .3s ease;
+}
+
+.seg-again { background: var(--bad); }
+.seg-hard { background: var(--mid); }
+.seg-easy { background: var(--good); }
+.seg-empty { background: transparent; }
+
+.progressblock-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.progressblock-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.dot-again { background: var(--bad); }
+.dot-hard { background: var(--mid); }
+.dot-easy { background: var(--good); }
+
+/* Apuntes (markdown renderizado de los resúmenes de clase) */
+.notecontent {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+  animation: floatIn .4s ease both;
+}
+
+.notecontent h1, .notecontent h2, .notecontent h3 {
+  color: var(--ink);
+  line-height: 1.35;
+  margin: 28px 0 12px;
+}
+
+.notecontent h1 { font-size: 20px; }
+.notecontent h2 { font-size: 17px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.notecontent h3 { font-size: 15px; color: var(--accent2); }
+
+.notecontent p { margin: 0 0 14px; }
+
+.notecontent ul, .notecontent ol {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+
+.notecontent li { margin-bottom: 6px; }
+
+.notecontent img {
+  display: block;
+  margin: 16px 0;
+  border: 1px solid var(--line);
+}
+
+.notecontent blockquote {
+  margin: 0 0 14px;
+  padding: 10px 16px;
+  border-left: 3px solid var(--accent);
+  background: rgba(124, 158, 255, 0.08);
+  border-radius: 0 8px 8px 0;
+  color: var(--dim);
+}
+
+.notecontent code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--bg1);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.notecontent pre {
+  background: var(--bg1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  overflow-x: auto;
+  margin: 0 0 14px;
+}
+
+.notecontent pre code {
+  background: none;
+  padding: 0;
+}
+
+.notecontent table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+
+.notecontent th, .notecontent td {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.notecontent th {
+  color: var(--dim);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+.notecontent a {
+  color: var(--accent);
+}
+
+.notecontent hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 24px 0;
+}
+
 /* Adaptabilidad para Dispositivos Móviles */
 @media (max-width: 600px) {
   body {
-    padding: 24px 16px 40px; /* Un poco más de aire lateral en móviles */
+    padding: 76px 16px 40px; /* Un poco más de aire lateral en móviles, deja lugar a la syncbar fija */
+  }
+
+  .syncbar {
+    padding: 10px 14px;
+    font-size: 11px;
   }
 
   .navbar {

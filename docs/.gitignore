@@ -1,0 +1,8 @@
+# Borradores y notas de trabajo, no versionar
+drafts/
+*.draft.md
+*.tmp.md
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db

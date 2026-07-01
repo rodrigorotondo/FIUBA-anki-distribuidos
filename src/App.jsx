@@ -1,17 +1,96 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { supabase } from './supabaseClient';
 
 const CARDS_KEY = 'anki_cards_v1';
+const DECKS_KEY = 'anki_decks_v1';
 const NAME_KEY = 'anki_username_v1';
+const PENDING_KEY = 'anki_pending_syncs_v1';
+const NOTES_LIST_KEY = 'anki_notes_list_v1';
+const NOTES_CONTENT_KEY = 'anki_notes_content_v1';
+const ALL_PROGRESS_KEY = 'anki_all_progress_v1';
+const PENDING_RETRY_INTERVAL_MS = 45000;
 
 const uid = () => Math.random().toString(36).slice(2, 9);
+const nowIso = () => new Date().toISOString();
+const VALID_USERS = ['tania', 'santiago'];
+// Lista blanca de columnas de 'cards': evita mandar campos obsoletos (ej. contadores
+// de un esquema viejo que puedan haber quedado colgados en una operación encolada).
+const toCardRow = (card, updated_at) => ({
+  id: card.id,
+  deck: card.deck,
+  front: card.front,
+  back: card.back,
+  user_name: card.user_name,
+  updated_at
+});
+const displayName = (name) => (name ? name.charAt(0).toUpperCase() + name.slice(1) : name);
+const RATING_LABELS = { again: 'De nuevo', hard: 'Difícil', easy: 'Fácil' };
+// Estilo Anki (dentro de la misma sesión): "De nuevo" vuelve a aparecer pronto,
+// "Difícil" más tarde, "Fácil" da la tarjeta por aprendida y no vuelve a salir.
+const REQUEUE_OFFSET = { again: 3, hard: 8 };
+
+// --- Repo público con los apuntes (resúmenes por clase) de la materia ---
+const NOTES_REPO = 'TaniaFrieden/Distribuidos-1C2026';
+const NOTES_BRANCH = 'main';
+const NOTES_PATH = 'Presentaciones/Resumenes';
+const NOTES_RAW_BASE = `https://raw.githubusercontent.com/${NOTES_REPO}/${NOTES_BRANCH}/${NOTES_PATH}/`;
+
+// --- Título legible a partir del nombre de archivo (ClaseXX_Titulo_Resumen.md) ---
+const noteTitle = (filename) => {
+  const match = filename.match(/^Clase(\d+)_(.+)_Resumen\.md$/i);
+  if (!match) return filename.replace(/\.md$/i, '');
+  const [, num, rest] = match;
+  return `Clase ${num} — ${rest.replace(/_/g, ' ')}`;
+};
+
+// --- Resuelve imágenes con ruta relativa contra la carpeta de apuntes en GitHub ---
+function NoteImage({ src, alt }) {
+  const resolved = /^https?:\/\//.test(src || '') ? src : NOTES_RAW_BASE + src;
+  return <img src={resolved} alt={alt} style={{ maxWidth: '100%', borderRadius: '8px' }} />;
+}
+
+// --- Barra de progreso reutilizable (total y por mazo) ---
+function ProgressBar({ title, stats }) {
+  const { total, rated, again, hard, easy } = stats;
+  const pct = (n) => (total > 0 ? (n / total) * 100 : 0);
+
+  return (
+    <div className="progressblock">
+      <div className="progressblock-header">
+        <span className="progressblock-title">{title}</span>
+        <span className="progressblock-count">{rated}/{total}</span>
+      </div>
+      <div className="progressbar">
+        {total === 0 ? (
+          <div className="progressbar-seg seg-empty" style={{ width: '100%' }} />
+        ) : (
+          <>
+            <div className="progressbar-seg seg-again" style={{ width: `${pct(again)}%` }} />
+            <div className="progressbar-seg seg-hard" style={{ width: `${pct(hard)}%` }} />
+            <div className="progressbar-seg seg-easy" style={{ width: `${pct(easy)}%` }} />
+          </>
+        )}
+      </div>
+      <div className="progressblock-legend">
+        <span><i className="dot dot-again" />De nuevo {again}</span>
+        <span><i className="dot dot-hard" />Difícil {hard}</span>
+        <span><i className="dot dot-easy" />Fácil {easy}</span>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   // --- Estados principales ---
   const [userName, setUserName] = useState('');
   const [cards, setCards] = useState([]);
   const [currentDeck, setCurrentDeck] = useState(() => localStorage.getItem('anki_current_deck') || 'Todos');
-  const [activeView, setActiveView] = useState(() => localStorage.getItem('anki_active_view') || 'study'); // 'study' | 'add' | 'list'
+  const [activeView, setActiveView] = useState(() => {
+    const saved = localStorage.getItem('anki_active_view') || 'study';
+    return saved === 'add' ? 'list' : saved; // 'add' se fusionó con 'list'
+  }); // 'study' | 'list' | 'decks' | 'charts' | 'notes' | 'user'
 
   useEffect(() => {
     localStorage.setItem('anki_current_deck', currentDeck);
@@ -20,21 +99,99 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('anki_active_view', activeView);
   }, [activeView]);
+  const [decks, setDecks] = useState([]);
+  // Progreso de TODOS los usuarios, para la pestaña Gráficos. Se cachea en localStorage
+  // igual que 'cards'/'decks' para que Gráficos no quede vacío si falla la carga inicial offline.
+  const [allProgress, setAllProgress] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ALL_PROGRESS_KEY)) || [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [chartUser, setChartUser] = useState('all'); // 'all' | uno de VALID_USERS
   const [flipped, setFlipped] = useState(false);
   const [idx, setIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [reviewHistory, setReviewHistory] = useState([]);
+
+  // --- Estado de la pestaña "Apuntes" (resúmenes por clase, traídos desde GitHub) ---
+  const [notesList, setNotesList] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(NOTES_LIST_KEY)) || [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [notesContent, setNotesContent] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(NOTES_CONTENT_KEY)) || {};
+    } catch (e) {
+      return {};
+    }
+  });
+  const [selectedNote, setSelectedNote] = useState(null);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesError, setNotesError] = useState('');
+
+  // --- Helpers de la cola de sincronización pendiente ---
+  const readPending = () => {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const writePending = (pending) => {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    setPendingCount(pending.length);
+  };
+
+  const hasPendingOpFor = (id) => readPending().some((p) => (p.card && p.card.id === id) || p.id === id);
+  const hasPendingDeckOpFor = (name) => readPending().some((p) => {
+    if (p.type === 'deck_upsert' || p.type === 'deck_delete') return p.name === name;
+    if (p.type === 'deck_rename') return p.oldName === name || p.newName === name;
+    return false;
+  });
+
+  // --- Evita que una escritura vieja (offline/encolada) pise una más nueva ya guardada remotamente ---
+  const isSafeToOverwrite = async (table, match, localUpdatedAt) => {
+    try {
+      const { data, error } = await supabase.from(table).select('updated_at').match(match).maybeSingle();
+      if (error || !data || !data.updated_at) return true;
+      return new Date(localUpdatedAt) >= new Date(data.updated_at);
+    } catch (e) {
+      return true;
+    }
+  };
+
+  useEffect(() => {
+    setPendingCount(readPending().length);
+  }, []);
 
   // --- Estados de formulario (Agregar Tarjeta) ---
   const [deckInput, setDeckInput] = useState('');
   const [frontText, setFrontText] = useState('');
   const [backText, setBackText] = useState('');
 
+  // --- Estados de formulario (Gestión de Mazos) ---
+  const [newDeckName, setNewDeckName] = useState('');
+  const [editingDeckName, setEditingDeckName] = useState(null); // nombre original del mazo en edición
+  const [editDeckNameInput, setEditDeckNameInput] = useState('');
+
   // --- Estados de edición en la lista ---
   const [editingId, setEditingId] = useState(null);
   const [editDeck, setEditDeck] = useState('');
   const [editFront, setEditFront] = useState('');
   const [editBack, setEditBack] = useState('');
+
+  // --- Filtro de mazo en "Todas las tarjetas" ---
+  const [listDeckFilter, setListDeckFilter] = useState('Todos');
 
   // --- Monitorear estado de red y sincronizar pendientes ---
   useEffect(() => {
@@ -60,20 +217,23 @@ export default function App() {
     };
   }, [userName]);
 
+  // --- Reintento periódico en segundo plano mientras haya pendientes ---
+  // (los eventos 'online'/carga inicial no alcanzan si la pestaña queda abierta
+  // y el fallo fue transitorio, ej. un error puntual del servidor)
+  const hasPending = pendingCount > 0;
+  useEffect(() => {
+    if (!hasPending) return;
+    const interval = setInterval(() => {
+      if (navigator.onLine) syncPendingOperations();
+    }, PENDING_RETRY_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [hasPending, userName]);
+
   // --- Sincronizar operaciones encoladas cuando falló la conexión ---
   const syncPendingOperations = async (currentUser = userName) => {
     if (!supabase || !navigator.onLine) return;
 
-    const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
-    if (!pendingRaw) return;
-
-    let pending = [];
-    try {
-      pending = JSON.parse(pendingRaw);
-    } catch (e) {
-      return;
-    }
-
+    const pending = readPending();
     if (pending.length === 0) return;
 
     console.log('Sincronizando operaciones pendientes con Supabase:', pending);
@@ -82,25 +242,57 @@ export default function App() {
     for (const op of pending) {
       try {
         if (op.type === 'upsert') {
-          const { due, interval, again_count, hard_count, easy_count, ...cardData } = op.card;
+          // Usar el usuario que generó la operación, no el usuario activo al momento de sincronizar
+          // (evita atribuir el progreso de un usuario a otro si hubo un cambio de usuario offline)
+          const actingUser = op.actingUser || currentUser;
+          const updated_at = op.card.updated_at || nowIso();
+          const cardData = toCardRow(op.card, updated_at);
           const progressData = {
             card_id: op.card.id,
-            user_name: currentUser,
-            due: op.card.due || 0,
-            interval: op.card.interval || 0,
-            again_count: op.card.again_count || 0,
-            hard_count: op.card.hard_count || 0,
-            easy_count: op.card.easy_count || 0
+            user_name: actingUser,
+            rating: op.card.rating || null,
+            updated_at
           };
-          
-          const { error: e1 } = await supabase.from('cards').upsert(cardData);
-          if (e1) throw e1;
-          
-          const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
-          if (e2) throw e2;
+
+          const cardOk = await isSafeToOverwrite('cards', { id: op.card.id }, updated_at);
+          if (cardOk) {
+            const { error: e1 } = await supabase.from('cards').upsert(cardData);
+            if (e1) throw e1;
+          } else {
+            console.warn('Conflicto: hay una versión remota más nueva de la tarjeta, se descarta el cambio encolado.', op.card.id);
+          }
+
+          const progressOk = await isSafeToOverwrite('user_progress', { card_id: op.card.id, user_name: actingUser }, updated_at);
+          if (progressOk) {
+            const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
+            if (e2) throw e2;
+          } else {
+            console.warn('Conflicto: hay progreso remoto más nuevo, se descarta el cambio encolado.', op.card.id);
+          }
         } else if (op.type === 'delete') {
+          // Borrar el progreso asociado primero (por las dudas de que haya una FK sin cascada)
+          const { error: eProgress } = await supabase.from('user_progress').delete().eq('card_id', op.id);
+          if (eProgress) throw eProgress;
           const { error } = await supabase.from('cards').delete().eq('id', op.id);
           if (error) throw error;
+        } else if (op.type === 'deck_upsert') {
+          const { error } = await supabase.from('decks').upsert({ name: op.name, updated_at: op.updated_at || nowIso() });
+          if (error) throw error;
+        } else if (op.type === 'deck_delete') {
+          const { error } = await supabase.from('decks').delete().eq('name', op.name);
+          if (error) throw error;
+        } else if (op.type === 'deck_rename') {
+          const renamed_at = op.updated_at || nowIso();
+          const { error: eDeck } = await supabase
+            .from('decks')
+            .update({ name: op.newName, updated_at: renamed_at })
+            .eq('name', op.oldName);
+          if (eDeck) throw eDeck;
+          const { error: eCards } = await supabase
+            .from('cards')
+            .update({ deck: op.newName, updated_at: renamed_at })
+            .eq('deck', op.oldName);
+          if (eCards) throw eCards;
         }
       } catch (e) {
         console.error('Fallo al sincronizar operación pendiente, re-encolando:', e);
@@ -108,7 +300,7 @@ export default function App() {
       }
     }
 
-    localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(remaining));
+    writePending(remaining);
   };
 
   // --- Carga de datos inicial (Usuario y Tarjetas) ---
@@ -116,21 +308,17 @@ export default function App() {
     const initData = async () => {
       const savedName = localStorage.getItem(NAME_KEY);
       let activeUser = '';
-      if (savedName) {
-        // Asegurar que el usuario existe en la base de datos si viene de localStorage
-        if (supabase && navigator.onLine) {
-          try {
-            await supabase.from('users').upsert({ username: savedName });
-          } catch (e) {
-            console.error('Error al registrar usuario desde localStorage en Supabase:', e);
-          }
-        }
+      if (savedName && VALID_USERS.includes(savedName)) {
+        // Los usuarios (Tania, Santiago) son fijos y ya existen en la base; no hace falta recrearlos
         setUserName(savedName);
         activeUser = savedName;
+      } else if (savedName) {
+        // Usuario local inválido/corrupto: limpiar y mandar a la pantalla de inicio
+        localStorage.removeItem(NAME_KEY);
       }
-      
+
       if (activeUser) {
-        await loadCards(activeUser);
+        await Promise.all([loadCards(activeUser), loadDecks()]);
       } else {
         setIsLoaded(true);
       }
@@ -149,31 +337,29 @@ export default function App() {
       }
 
       try {
-        // Obtenemos TODAS las tarjetas y el progreso del usuario
+        // Obtenemos TODAS las tarjetas y el progreso de TODOS los usuarios
+        // (el propio para armar la cola de estudio, y el resto para la pestaña de Gráficos)
         const { data: cardsData, error: cardsError } = await supabase.from('cards').select('*');
         if (cardsError) throw cardsError;
 
         const { data: progressData, error: progressError } = await supabase
           .from('user_progress')
-          .select('*')
-          .eq('user_name', user);
+          .select('*');
         if (progressError) throw progressError;
+
+        const progressList = progressData || [];
+        setAllProgress(progressList);
+        localStorage.setItem(ALL_PROGRESS_KEY, JSON.stringify(progressList));
 
         if (cardsData && cardsData.length > 0) {
           const progressMap = {};
-          if (progressData) {
-            progressData.forEach(p => {
-              progressMap[p.card_id] = p;
-            });
-          }
+          (progressData || []).forEach(p => {
+            if (p.user_name === user) progressMap[p.card_id] = p;
+          });
 
            const normalized = cardsData.map(c => ({
             ...c,
-            due: progressMap[c.id] ? Number(progressMap[c.id].due) : 0,
-            interval: progressMap[c.id] ? Number(progressMap[c.id].interval) : 0,
-            again_count: progressMap[c.id] ? Number(progressMap[c.id].again_count || 0) : 0,
-            hard_count: progressMap[c.id] ? Number(progressMap[c.id].hard_count || 0) : 0,
-            easy_count: progressMap[c.id] ? Number(progressMap[c.id].easy_count || 0) : 0
+            rating: progressMap[c.id] ? progressMap[c.id].rating || null : null
           }));
 
           setCards(normalized);
@@ -185,6 +371,7 @@ export default function App() {
       } catch (e) {
         console.error('Error cargando de Supabase, usando LocalStorage de respaldo:', e);
         loadLocalCards(user);
+        loadLocalProgress();
       } finally {
         setIsLoaded(true);
       }
@@ -193,6 +380,199 @@ export default function App() {
       setIsLoaded(true);
     }
   };
+
+  // --- Leer/Cargar mazos desde Supabase o LocalStorage ---
+  const readLocalDecks = () => {
+    const raw = localStorage.getItem(DECKS_KEY);
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const loadDecks = async () => {
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.from('decks').select('name').order('name');
+        if (error) throw error;
+        const names = (data || []).map((d) => d.name);
+        setDecks(names);
+        localStorage.setItem(DECKS_KEY, JSON.stringify(names));
+        return;
+      } catch (e) {
+        console.error('Error cargando mazos de Supabase, usando LocalStorage de respaldo:', e);
+      }
+    }
+    setDecks(readLocalDecks());
+  };
+
+  // --- Apuntes: mensaje legible ante un fetch fallido a GitHub (distingue rate limit) ---
+  const githubFetchError = (res) => {
+    if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') {
+      const resetAt = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+      const waitMin = resetAt ? Math.max(1, Math.ceil((resetAt - Date.now()) / 60000)) : null;
+      return new Error(
+        waitMin
+          ? `GitHub limitó las requests sin autenticar. Probá de nuevo en ~${waitMin} min.`
+          : 'GitHub limitó las requests sin autenticar por ahora. Probá de nuevo más tarde.'
+      );
+    }
+    return new Error(`GitHub respondió ${res.status}`);
+  };
+
+  // --- Apuntes: traer la lista de clases del repo público de la materia (GitHub) ---
+  const loadNotesList = async () => {
+    setNotesError('');
+    setNotesLoading(true);
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${NOTES_REPO}/contents/${NOTES_PATH}?ref=${NOTES_BRANCH}`
+      );
+      if (!res.ok) throw githubFetchError(res);
+      const data = await res.json();
+      const files = data
+        .filter((entry) => entry.type === 'file' && entry.name.toLowerCase().endsWith('.md'))
+        .map((entry) => ({ name: entry.name, title: noteTitle(entry.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+      setNotesList(files);
+      localStorage.setItem(NOTES_LIST_KEY, JSON.stringify(files));
+    } catch (e) {
+      console.error('Error trayendo la lista de apuntes de GitHub, usando caché local:', e);
+      if (notesList.length === 0) {
+        setNotesError(e.message || 'No se pudo traer la lista de apuntes (sin conexión o sin caché previa).');
+      }
+    } finally {
+      setNotesLoading(false);
+    }
+  };
+
+  // --- Apuntes: traer el contenido markdown de una clase puntual (con caché) ---
+  const loadNoteContent = async (name) => {
+    if (notesContent[name]) return; // ya está en caché
+
+    setNotesError('');
+    try {
+      const res = await fetch(NOTES_RAW_BASE + encodeURIComponent(name));
+      if (!res.ok) throw githubFetchError(res);
+      const text = await res.text();
+      setNotesContent((prev) => {
+        const next = { ...prev, [name]: text };
+        localStorage.setItem(NOTES_CONTENT_KEY, JSON.stringify(next));
+        return next;
+      });
+    } catch (e) {
+      console.error('Error trayendo el contenido del apunte de GitHub:', e);
+      setNotesError(e.message || 'No se pudo traer este apunte (sin conexión y todavía no está en caché).');
+    }
+  };
+
+  // --- Aplicar en memoria/caché un cambio remoto recibido por Realtime ---
+  const applyRemoteCardChange = (payload) => {
+    const { eventType, new: newRow, old: oldRow } = payload;
+
+    if (eventType === 'DELETE') {
+      const id = oldRow?.id;
+      if (!id || hasPendingOpFor(id)) return; // no pisar un borrado/edición local aún no sincronizado
+      setCards((prev) => {
+        const next = prev.filter((c) => c.id !== id);
+        localStorage.setItem(CARDS_KEY, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+
+    const id = newRow?.id;
+    if (!id || hasPendingOpFor(id)) return;
+
+    setCards((prev) => {
+      const exists = prev.some((c) => c.id === id);
+      const next = exists
+        ? prev.map((c) => (c.id === id ? { ...c, ...newRow } : c))
+        : [...prev, { ...newRow, rating: null }];
+      localStorage.setItem(CARDS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const applyRemoteProgressChange = (payload) => {
+    const { eventType, new: newRow, old: oldRow } = payload;
+    const row = eventType === 'DELETE' ? oldRow : newRow;
+    if (!row) return;
+
+    // Solo se protege esta fila puntual si es un cambio propio con una escritura local
+    // todavía sin confirmar — un pendiente propio en OTRA tarjeta no debe bloquear que
+    // se reflejen cambios de la compañera/o en 'allProgress' (Gráficos).
+    const isOwnUnsynced = row.user_name === userName && hasPendingOpFor(row.card_id);
+    if (isOwnUnsynced) return;
+
+    if (row.user_name === userName) {
+      setCards((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== row.card_id) return c;
+          return { ...c, rating: eventType === 'DELETE' ? null : (newRow.rating || null) };
+        });
+        localStorage.setItem(CARDS_KEY, JSON.stringify(next));
+        return next;
+      });
+    }
+
+    // Progreso de cualquier usuario (propio o de un compañero) para la pestaña de Gráficos
+    setAllProgress((prev) => {
+      const next = prev.filter((p) => !(p.card_id === row.card_id && p.user_name === row.user_name));
+      if (eventType !== 'DELETE') next.push(newRow);
+      localStorage.setItem(ALL_PROGRESS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const applyRemoteDeckChange = (payload) => {
+    const { eventType, new: newRow, old: oldRow } = payload;
+
+    if (eventType === 'DELETE') {
+      const name = oldRow?.name;
+      if (!name || hasPendingDeckOpFor(name)) return;
+      setDecks((prev) => {
+        const next = prev.filter((d) => d !== name);
+        localStorage.setItem(DECKS_KEY, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+
+    const name = newRow?.name;
+    const oldName = oldRow?.name;
+    if (!name || hasPendingDeckOpFor(name) || (oldName && hasPendingDeckOpFor(oldName))) return;
+
+    // Si vino con nombre distinto al anterior, es un renombre: sacar el viejo y dejar el nuevo
+    setDecks((prev) => {
+      const withoutOld = oldName && oldName !== name ? prev.filter((d) => d !== oldName) : prev;
+      const next = withoutOld.includes(name) ? withoutOld : [...withoutOld, name];
+      localStorage.setItem(DECKS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  // --- Suscripción en tiempo real: refleja cambios de otros usuarios/dispositivos sin recargar ---
+  useEffect(() => {
+    if (!supabase || !userName) return;
+
+    const channel = supabase
+      .channel(`sync-${userName}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'cards' }, applyRemoteCardChange)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'user_progress' },
+        applyRemoteProgressChange
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'decks' }, applyRemoteDeckChange)
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userName]);
 
   const loadLocalCards = (user) => {
     const saved = localStorage.getItem(CARDS_KEY);
@@ -211,16 +591,28 @@ export default function App() {
     }
   };
 
+  const loadLocalProgress = () => {
+    try {
+      const raw = localStorage.getItem(ALL_PROGRESS_KEY);
+      setAllProgress(raw ? JSON.parse(raw) : []);
+    } catch (e) {
+      setAllProgress([]);
+    }
+  };
+
   // --- Guardar tarjeta individual (Inserción/Actualización tolerante a fallos) ---
   const syncSaveCard = async (card) => {
+    const updated_at = nowIso();
+    const cardWithTimestamp = { ...card, updated_at };
+
     // 1. Guardar de inmediato en LocalStorage
     const saved = localStorage.getItem(CARDS_KEY);
     let parsed = saved ? JSON.parse(saved) : [];
     const index = parsed.findIndex(c => c.id === card.id);
     if (index >= 0) {
-      parsed[index] = card;
+      parsed[index] = cardWithTimestamp;
     } else {
-      parsed.push(card);
+      parsed.push(cardWithTimestamp);
     }
     localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
 
@@ -228,61 +620,74 @@ export default function App() {
     let syncSuccess = false;
     if (supabase && navigator.onLine) {
       try {
-        const { due, interval, again_count, hard_count, easy_count, ...cardData } = card;
+        const cardData = toCardRow(cardWithTimestamp, updated_at);
         const progressData = {
           card_id: card.id,
           user_name: userName,
-          due: card.due || 0,
-          interval: card.interval || 0,
-          again_count: card.again_count || 0,
-          hard_count: card.hard_count || 0,
-          easy_count: card.easy_count || 0
+          rating: card.rating || null,
+          updated_at
         };
 
-        const { error: e1 } = await supabase.from('cards').upsert(cardData);
-        if (e1) throw e1;
+        // Evitar pisar una versión remota más nueva (escrita por otro usuario/dispositivo)
+        const cardOk = await isSafeToOverwrite('cards', { id: card.id }, updated_at);
+        if (cardOk) {
+          const { error: e1 } = await supabase.from('cards').upsert(cardData);
+          if (e1) throw e1;
+        } else {
+          console.warn('Conflicto: hay una versión remota más nueva de la tarjeta, se descarta esta escritura.', card.id);
+        }
 
-        const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
-        if (e2) throw e2;
-        
+        const progressOk = await isSafeToOverwrite('user_progress', { card_id: card.id, user_name: userName }, updated_at);
+        if (progressOk) {
+          const { error: e2 } = await supabase.from('user_progress').upsert(progressData, { onConflict: 'card_id,user_name' });
+          if (e2) throw e2;
+        } else {
+          console.warn('Conflicto: hay progreso remoto más nuevo, se descarta esta escritura.', card.id);
+        }
+
         syncSuccess = true;
       } catch (e) {
         console.error('Error al guardar en Supabase:', e);
       }
     }
 
-    // 3. Si falló o estamos offline, agregar a la cola de pendientes
+    // 3. Si falló o estamos offline, agregar a la cola de pendientes junto con quién la originó
     if (!syncSuccess) {
-      const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
-      let pending = pendingRaw ? JSON.parse(pendingRaw) : [];
-      // Actualizar si ya estaba encolado
+      const pending = readPending();
       const pIdx = pending.findIndex(p => p.card && p.card.id === card.id);
+      const op = { type: 'upsert', card: cardWithTimestamp, actingUser: userName };
       if (pIdx >= 0) {
-        pending[pIdx] = { type: 'upsert', card };
+        pending[pIdx] = op;
       } else {
-        pending.push({ type: 'upsert', card });
+        pending.push(op);
       }
-      localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(pending));
+      writePending(pending);
     }
   };
 
   // --- Borrar tarjeta individual (Borrado tolerante a fallos) ---
   const syncDeleteCard = async (id) => {
-    // 1. Borrar de inmediato en LocalStorage
+    // 1. Borrar de inmediato en LocalStorage (tarjeta + su progreso cacheado)
     const saved = localStorage.getItem(CARDS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved).filter(c => c.id !== id);
       localStorage.setItem(CARDS_KEY, JSON.stringify(parsed));
     }
+    setAllProgress((prev) => {
+      const next = prev.filter((p) => p.card_id !== id);
+      localStorage.setItem(ALL_PROGRESS_KEY, JSON.stringify(next));
+      return next;
+    });
 
-    // 2. Intentar borrar en Supabase
+    // 2. Intentar borrar en Supabase (progreso primero, por si hay una FK sin cascada)
     let syncSuccess = false;
     if (supabase && navigator.onLine) {
       try {
+        const { error: eProgress } = await supabase.from('user_progress').delete().eq('card_id', id);
+        if (eProgress) throw eProgress;
         const { error } = await supabase.from('cards').delete().eq('id', id);
-        if (!error) {
-          syncSuccess = true;
-        }
+        if (error) throw error;
+        syncSuccess = true;
       } catch (e) {
         console.error('Error al borrar en Supabase:', e);
       }
@@ -290,12 +695,145 @@ export default function App() {
 
     // 3. Si falló o estamos offline, encolar eliminación pendiente
     if (!syncSuccess) {
-      const pendingRaw = localStorage.getItem('anki_pending_syncs_v1');
-      let pending = pendingRaw ? JSON.parse(pendingRaw) : [];
+      const pending = readPending();
       // Limpiar upserts pendientes de este id para evitar colisiones e inyectar el borrado
       const cleanPending = pending.filter(p => !(p.card && p.card.id === id));
-      cleanPending.push({ type: 'delete', id });
-      localStorage.setItem('anki_pending_syncs_v1', JSON.stringify(cleanPending));
+      cleanPending.push({ type: 'delete', id, actingUser: userName });
+      writePending(cleanPending);
+    }
+  };
+
+  // --- Guardar mazo nuevo (Inserción tolerante a fallos) ---
+  const syncSaveDeck = async (name) => {
+    const updated_at = nowIso();
+
+    // 1. Guardar de inmediato en LocalStorage y memoria
+    const local = readLocalDecks();
+    if (!local.includes(name)) {
+      localStorage.setItem(DECKS_KEY, JSON.stringify([...local, name]));
+    }
+    setDecks((prev) => (prev.includes(name) ? prev : [...prev, name]));
+
+    // 2. Intentar escribir en Supabase
+    let syncSuccess = false;
+    if (supabase && navigator.onLine) {
+      try {
+        const { error } = await supabase.from('decks').upsert({ name, updated_at });
+        if (error) throw error;
+        syncSuccess = true;
+      } catch (e) {
+        console.error('Error al guardar mazo en Supabase:', e);
+      }
+    }
+
+    // 3. Si falló o estamos offline, encolar
+    if (!syncSuccess) {
+      const pending = readPending().filter((p) => !(p.type === 'deck_delete' && p.name === name));
+      pending.push({ type: 'deck_upsert', name, updated_at });
+      writePending(pending);
+    }
+  };
+
+  // --- Renombrar mazo (y reasignar todas sus tarjetas al nuevo nombre) ---
+  const syncRenameDeck = async (oldName, newName) => {
+    const updated_at = nowIso();
+
+    // 1. Guardar de inmediato en LocalStorage y memoria: mazo, tarjetas afectadas y mazo activo
+    localStorage.setItem(DECKS_KEY, JSON.stringify(readLocalDecks().map((d) => (d === oldName ? newName : d))));
+    setDecks((prev) => prev.map((d) => (d === oldName ? newName : d)));
+
+    setCards((prev) => {
+      const next = prev.map((c) => (c.deck === oldName ? { ...c, deck: newName, updated_at } : c));
+      localStorage.setItem(CARDS_KEY, JSON.stringify(next));
+      return next;
+    });
+
+    if (currentDeck === oldName) setCurrentDeck(newName);
+
+    // 2. Intentar escribir en Supabase (mazo + reasignación masiva de tarjetas)
+    let syncSuccess = false;
+    if (supabase && navigator.onLine) {
+      try {
+        const { error: eDeck } = await supabase
+          .from('decks')
+          .update({ name: newName, updated_at })
+          .eq('name', oldName);
+        if (eDeck) throw eDeck;
+        const { error: eCards } = await supabase
+          .from('cards')
+          .update({ deck: newName, updated_at })
+          .eq('deck', oldName);
+        if (eCards) throw eCards;
+        syncSuccess = true;
+      } catch (e) {
+        console.error('Error al renombrar mazo en Supabase:', e);
+      }
+    }
+
+    // 3. Si falló o estamos offline, encolar (reemplaza cualquier otra operación pendiente sobre este mazo)
+    if (!syncSuccess) {
+      const pending = readPending().filter((p) => {
+        if (p.type === 'deck_upsert' || p.type === 'deck_delete') return p.name !== oldName;
+        if (p.type === 'deck_rename') return p.oldName !== oldName;
+        return true;
+      });
+      pending.push({ type: 'deck_rename', oldName, newName, updated_at });
+      writePending(pending);
+    }
+  };
+
+  // --- Borrar mazo (y todas sus tarjetas) ---
+  const syncDeleteDeck = async (name) => {
+    // Borrar todas las tarjetas del mazo (reutiliza el borrado tolerante a fallos)
+    const cardsToDelete = cards.filter((c) => c.deck === name);
+
+    // Confirmar contra el servidor qué tarjetas tiene realmente el mazo, por si llegó una
+    // tarjeta nueva (de otro usuario/dispositivo) que este cliente todavía no vio reflejada
+    // en su estado local — evita dejarla huérfana con un mazo que ya no existe.
+    if (supabase && navigator.onLine) {
+      try {
+        const { data, error } = await supabase.from('cards').select('id').eq('deck', name);
+        if (!error && data) {
+          const knownIds = new Set(cardsToDelete.map((c) => c.id));
+          data.forEach((row) => {
+            if (!knownIds.has(row.id)) cardsToDelete.push({ id: row.id, deck: name });
+          });
+        }
+      } catch (e) {
+        console.error('No se pudo confirmar contra el servidor la lista completa de tarjetas del mazo:', e);
+      }
+    }
+
+    setCards((prev) => prev.filter((c) => c.deck !== name));
+    for (const c of cardsToDelete) {
+      await syncDeleteCard(c.id);
+    }
+
+    // 1. Borrar de inmediato en LocalStorage y memoria
+    localStorage.setItem(DECKS_KEY, JSON.stringify(readLocalDecks().filter((d) => d !== name)));
+    setDecks((prev) => prev.filter((d) => d !== name));
+
+    // 2. Intentar borrar en Supabase
+    let syncSuccess = false;
+    if (supabase && navigator.onLine) {
+      try {
+        const { error } = await supabase.from('decks').delete().eq('name', name);
+        if (error) throw error;
+        syncSuccess = true;
+      } catch (e) {
+        console.error('Error al borrar mazo en Supabase:', e);
+      }
+    }
+
+    // 3. Si falló o estamos offline, encolar
+    if (!syncSuccess) {
+      const pending = readPending().filter((p) => !(p.type === 'deck_upsert' && p.name === name));
+      pending.push({ type: 'deck_delete', name });
+      writePending(pending);
+    }
+
+    if (currentDeck === name) {
+      setCurrentDeck('Todos');
     }
   };
 
@@ -303,18 +841,10 @@ export default function App() {
   const handleStart = async (selectedUser) => {
     if (!selectedUser) return;
 
-    // Asegurar que el usuario existe en la tabla de Supabase si está disponible
-    if (supabase && navigator.onLine) {
-      try {
-        await supabase.from('users').upsert({ username: selectedUser });
-      } catch (e) {
-        console.error('Error al registrar usuario en Supabase:', e);
-      }
-    }
-
+    // Los usuarios (Tania, Santiago) son fijos y ya existen en la base; no hace falta recrearlos
     setUserName(selectedUser);
     localStorage.setItem(NAME_KEY, selectedUser);
-    await loadCards(selectedUser);
+    await Promise.all([loadCards(selectedUser), loadDecks()]);
   };
 
 
@@ -325,36 +855,107 @@ export default function App() {
     localStorage.removeItem('anki_current_deck');
     setUserName('');
     setCards([]);
+    setDecks([]);
     setCurrentDeck('Todos');
     setIdx(0);
     setFlipped(false);
     setActiveView('study');
   };
 
-  // --- Obtener mazos disponibles (ahora que todas las tarjetas son globales) ---
-  const decksList = useMemo(() => {
-    return ['Todos', ...new Set(cards.map((c) => c.deck))];
-  }, [cards]);
+  // --- Obtener mazos disponibles (mazos guardados + mazos derivados de tarjetas existentes) ---
+  const existingDeckNames = useMemo(() => {
+    const names = new Set(decks);
+    cards.forEach((c) => names.add(c.deck));
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [cards, decks]);
 
-  // --- Cola de repaso (Todas las tarjetas del mazo) ---
-  const queue = useMemo(() => {
+  const decksList = useMemo(() => ['Todos', ...existingDeckNames], [existingDeckNames]);
+
+  // --- Orden aleatorio de la cola: se fija por mazo y solo se vuelve a barajar si
+  // cambian las tarjetas que lo componen (no en cada calificación), para que "Anterior"
+  // no termine mostrando otra tarjeta distinta a la que se acaba de deshacer ---
+  const deckCardIds = useMemo(() => {
     return cards
       .filter((c) => currentDeck === 'Todos' || c.deck === currentDeck)
-      .sort(() => Math.random() - 0.5); // Orden aleatorio
+      .map((c) => c.id)
+      .sort()
+      .join(',');
   }, [cards, currentDeck]);
 
-  // Asegurar que el índice no quede fuera de rango
+  const [shuffledIds, setShuffledIds] = useState([]);
+
   useEffect(() => {
-    if (idx >= queue.length && queue.length > 0) {
+    const ids = deckCardIds ? deckCardIds.split(',') : [];
+    setShuffledIds(ids.sort(() => Math.random() - 0.5));
+  }, [deckCardIds]);
+
+  // --- Cola de repaso (Todas las tarjetas del mazo, en el orden ya barajado) ---
+  const queue = useMemo(() => {
+    const cardById = new Map(cards.map((c) => [c.id, c]));
+    return shuffledIds.map((id) => cardById.get(id)).filter(Boolean);
+  }, [shuffledIds, cards]);
+
+  // Solo "Fácil" da una tarjeta por aprendida; "completado" depende de esto, no solo
+  // de haber llegado al final del recorrido (el reencolado de "De nuevo"/"Difícil" ya
+  // evita que el índice pase de largo, pero esto lo deja explícito y a prueba de bugs).
+  const deckCompleted = queue.length > 0 && queue.every((c) => c.rating === 'easy');
+
+  // --- Progreso de cada tarjeta por usuario (para poder ver a Tania, a Santiago, o a ambos) ---
+  const progressByCardUser = useMemo(() => {
+    const map = new Map();
+    allProgress.forEach((p) => map.set(`${p.card_id}|${p.user_name}`, p.rating || null));
+    return map;
+  }, [allProgress]);
+
+  // --- Estadísticas de progreso (total y por mazo) para la pestaña de Gráficos ---
+  const progressStats = useMemo(() => {
+    const users = chartUser === 'all' ? VALID_USERS : [chartUser];
+
+    const ratingOf = (card, user) =>
+      user === userName ? (card.rating || null) : (progressByCardUser.get(`${card.id}|${user}`) || null);
+
+    const computeStats = (list) => {
+      let total = 0, rated = 0, again = 0, hard = 0, easy = 0;
+      list.forEach((card) => {
+        users.forEach((user) => {
+          total += 1;
+          const r = ratingOf(card, user);
+          if (r === 'again') { rated += 1; again += 1; }
+          else if (r === 'hard') { rated += 1; hard += 1; }
+          else if (r === 'easy') { rated += 1; easy += 1; }
+        });
+      });
+      return { total, rated, again, hard, easy };
+    };
+
+    return {
+      overall: computeStats(cards),
+      byDeck: existingDeckNames.map((deck) => ({
+        deck,
+        ...computeStats(cards.filter((c) => c.deck === deck))
+      }))
+    };
+  }, [cards, chartUser, progressByCardUser, userName, existingDeckNames]);
+
+  // Asegurar que el índice no quede fuera de rango. idx === queue.length es un valor
+  // válido: significa "se llegó al final del mazo" (no hay que resetearlo a 0 ni dar
+  // la vuelta a la primera tarjeta); solo se corrige si quedó más allá de eso.
+  // Si por algún motivo se llegó al final sin que todas estén en "Fácil" (no debería
+  // pasar con el reencolado, pero por las dudas), se salta a la primera pendiente.
+  useEffect(() => {
+    if (idx >= queue.length && !deckCompleted) {
+      const firstPending = queue.findIndex((c) => c.rating !== 'easy');
+      setIdx(firstPending === -1 ? 0 : firstPending);
+    } else if (idx > queue.length) {
       setIdx(0);
     }
-  }, [queue, idx]);
+  }, [queue, idx, deckCompleted]);
 
-  // --- Reiniciar mazo activo ---
+  // --- Reiniciar mazo activo (borra las calificaciones) ---
   const handleRestartDeck = async () => {
     const updated = cards.map((c) => {
       if (currentDeck === 'Todos' || c.deck === currentDeck) {
-        const updatedCard = { ...c, due: 0, interval: 0, again_count: 0, hard_count: 0, easy_count: 0 };
+        const updatedCard = { ...c, rating: null };
         syncSaveCard(updatedCard);
         return updatedCard;
       }
@@ -363,56 +964,86 @@ export default function App() {
     setCards(updated);
     setIdx(0);
     setFlipped(false);
+    setReviewHistory([]);
   };
 
-  // --- Calificar tarjeta (De nuevo / Difícil / Fácil) ---
+  // --- Volver al inicio del mazo (solo navegación: mantiene calificaciones y estadísticas) ---
+  const handleGoToStart = () => {
+    setIdx(0);
+    setFlipped(false);
+    setReviewHistory([]);
+  };
+
+  // --- Calificar tarjeta (De nuevo / Difícil / Fácil), estilo Anki dentro de la sesión:
+  // "De nuevo"/"Difícil" reinsertan la tarjeta más adelante en la cola para volver a
+  // preguntarla en esta misma sesión; solo "Fácil" la da por aprendida y no vuelve a salir ---
   const handleRate = async (rating) => {
+    const currentCard = queue[idx];
+    if (!currentCard || currentCard.rating === 'easy') return;
+
+    // Snapshot para poder deshacer también el reordenamiento con "Anterior"
+    setReviewHistory((prev) => [...prev, { cardId: currentCard.id, idx, shuffledIds: [...shuffledIds] }]);
+
+    const updatedCard = { ...currentCard, rating };
+    setCards((prev) => prev.map((c) => (c.id === currentCard.id ? updatedCard : c)));
+    await syncSaveCard(updatedCard);
+    setFlipped(false);
+
+    if (rating === 'again' || rating === 'hard') {
+      const withoutCurrent = shuffledIds.filter((id) => id !== currentCard.id);
+      const insertAt = Math.min(idx + REQUEUE_OFFSET[rating], withoutCurrent.length);
+      setShuffledIds([...withoutCurrent.slice(0, insertAt), currentCard.id, ...withoutCurrent.slice(insertAt)]);
+      // No avanzar más allá de la nueva posición de la tarjeta reencolada, para no "saltearla"
+      setIdx((prevIdx) => Math.min(prevIdx + 1, insertAt));
+    } else {
+      setIdx((prevIdx) => prevIdx + 1);
+    }
+  };
+
+  // --- No Contestar (Saltar Tarjeta) ---
+  const handleSkip = () => {
     const currentCard = queue[idx];
     if (!currentCard) return;
 
-    let again_count = currentCard.again_count || 0;
-    let hard_count = currentCard.hard_count || 0;
-    let easy_count = currentCard.easy_count || 0;
+    setReviewHistory((prev) => [...prev, { cardId: currentCard.id, idx, shuffledIds: [...shuffledIds] }]);
 
-    if (rating === 0) {
-      again_count += 1;
-    } else if (rating === 1) {
-      hard_count += 1;
-    } else {
-      easy_count += 1;
-    }
-
-    const updatedCard = { 
-      ...currentCard, 
-      again_count, 
-      hard_count, 
-      easy_count 
-    };
-    
-    // Actualizar estado en memoria
-    const updatedCards = cards.map((c) => (c.id === currentCard.id ? updatedCard : c));
-    setCards(updatedCards);
-    
-    // Guardar en Supabase / LocalStorage
-    await syncSaveCard(updatedCard);
-    
     setFlipped(false);
-    
-    // Avanzar circularmente en la cola
-    if (queue.length > 1) {
-      setIdx((prevIdx) => (prevIdx + 1) % queue.length);
-    } else {
-      setIdx(0);
-    }
+
+    // Avanzar (sin dar la vuelta al llegar al final; ver comentario en handleRate)
+    setIdx((prevIdx) => prevIdx + 1);
+  };
+
+  // --- Corregir una calificación puesta por error (acción explícita, no automática) ---
+  const handleChangeRating = async () => {
+    const currentCard = queue[idx];
+    if (!currentCard || !currentCard.rating) return;
+
+    const updatedCard = { ...currentCard, rating: null };
+    setCards((prev) => prev.map((c) => (c.id === currentCard.id ? updatedCard : c)));
+    await syncSaveCard(updatedCard);
+  };
+
+  // --- Volver a ver la tarjeta anterior (solo navegación: no permite recalificarla) ---
+  const handleUndo = () => {
+    if (reviewHistory.length === 0) return;
+
+    const lastAction = reviewHistory[reviewHistory.length - 1];
+    setReviewHistory((prev) => prev.slice(0, -1));
+
+    // Restaurar también el orden de la cola (por si "De nuevo"/"Difícil" la reordenaron),
+    // manteniendo la calificación que ya tenía (eso lo maneja "Corregir", no "Anterior")
+    setShuffledIds(lastAction.shuffledIds);
+    setIdx(lastAction.idx);
+    setFlipped(true);
   };
 
   // --- Agregar Tarjeta ---
   const handleAddCard = async () => {
     const front = frontText.trim();
     const back = backText.trim();
-    const deck = deckInput.trim() || 'General';
+    const deck = deckInput;
 
-    if (!front || !back) return;
+    if (!front || !back || !deck) return;
 
     const newCard = {
       id: uid(),
@@ -420,8 +1051,7 @@ export default function App() {
       deck,
       front,
       back,
-      due: 0,
-      interval: 0
+      rating: null
     };
 
     setCards([...cards, newCard]);
@@ -431,9 +1061,53 @@ export default function App() {
     setFrontText('');
     setBackText('');
     setDeckInput('');
-    
-    // Ir a la pestaña de estudio
-    setActiveView('study');
+  };
+
+  // --- Agregar Mazo ---
+  const handleAddDeck = async () => {
+    const name = newDeckName.trim();
+    if (!name) return;
+    if (existingDeckNames.some((d) => d.toLowerCase() === name.toLowerCase())) {
+      setNewDeckName('');
+      return;
+    }
+    await syncSaveDeck(name);
+    setNewDeckName('');
+  };
+
+  // --- Quitar Mazo (y todas sus tarjetas) ---
+  const handleDeleteDeck = async (name) => {
+    const count = cards.filter((c) => c.deck === name).length;
+    const msg = count > 0
+      ? `El mazo "${name}" tiene ${count} tarjeta${count !== 1 ? 's' : ''}. Se van a borrar todas. ¿Continuar?`
+      : `¿Quitar el mazo "${name}"?`;
+    if (!window.confirm(msg)) return;
+    await syncDeleteDeck(name);
+  };
+
+  // --- Iniciar edición de nombre de mazo ---
+  const startEditingDeck = (name) => {
+    setEditingDeckName(name);
+    setEditDeckNameInput(name);
+  };
+
+  // --- Guardar renombre de mazo ---
+  const handleSaveEditDeck = async () => {
+    const oldName = editingDeckName;
+    const newName = editDeckNameInput.trim();
+    if (!oldName || !newName) return;
+
+    if (newName === oldName) {
+      setEditingDeckName(null);
+      return;
+    }
+    if (existingDeckNames.some((d) => d.toLowerCase() === newName.toLowerCase())) {
+      window.alert(`Ya existe un mazo llamado "${newName}".`);
+      return;
+    }
+
+    setEditingDeckName(null);
+    await syncRenameDeck(oldName, newName);
   };
 
   // --- Borrar Tarjeta ---
@@ -453,13 +1127,11 @@ export default function App() {
   // --- Guardar Edición ---
   const handleSaveEdit = async (id) => {
     const targetCard = cards.find(c => c.id === id);
-    if (!targetCard) return;
-
-    const deck = editDeck.trim() || 'General';
+    if (!targetCard || !editDeck) return;
 
     const updatedCard = {
       ...targetCard,
-      deck: deck,
+      deck: editDeck,
       front: editFront.trim(),
       back: editBack.trim()
     };
@@ -487,7 +1159,7 @@ export default function App() {
   if (!userName) {
     return (
       <div className="namescreen">
-        <h1>Repasos</h1>
+        <h1>Distribuidos - Repaso Final</h1>
         <p>Seleccioná tu usuario para comenzar:</p>
         <div style={{ display: 'flex', gap: '16px', width: '100%', marginTop: '12px' }}>
           <button style={{ flex: 1 }} onClick={() => handleStart('tania')}>Tania</button>
@@ -495,8 +1167,22 @@ export default function App() {
         </div>
         
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: '60px' }}>
-          <button 
-            onClick={() => { localStorage.clear(); window.location.reload(); }} 
+          <button
+            onClick={async () => {
+              let pending = readPending();
+              if (pending.length > 0 && navigator.onLine && supabase) {
+                await syncPendingOperations();
+                pending = readPending();
+              }
+              if (pending.length > 0) {
+                const confirmed = window.confirm(
+                  `Hay ${pending.length} cambio(s) sin sincronizar con el servidor. Si borrás la caché ahora se van a perder. ¿Borrar de todos modos?`
+                );
+                if (!confirmed) return;
+              }
+              localStorage.clear();
+              window.location.reload();
+            }}
             style={{
               background: 'none',
               border: 'none',
@@ -519,7 +1205,15 @@ export default function App() {
   // --- Componente principal ---
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      
+
+      {/* Estado de conexión / sincronización */}
+      <div className="syncbar">
+        <span>{isOnline ? '🟢 En línea' : '🔴 Sin conexión'}</span>
+        {pendingCount > 0 && (
+          <span>· {pendingCount} cambio{pendingCount > 1 ? 's' : ''} pendiente{pendingCount > 1 ? 's' : ''} de sincronizar</span>
+        )}
+      </div>
+
       {/* Navegación */}
       <div className="navbar">
         <button
@@ -529,16 +1223,28 @@ export default function App() {
           Estudiar
         </button>
         <button
-          className={`navbtn ${activeView === 'add' ? 'active' : ''}`}
-          onClick={() => setActiveView('add')}
+          className={`navbtn ${activeView === 'decks' ? 'active' : ''}`}
+          onClick={() => setActiveView('decks')}
         >
-          Agregar
+          Mazos
         </button>
         <button
           className={`navbtn ${activeView === 'list' ? 'active' : ''}`}
           onClick={() => setActiveView('list')}
         >
-          Ver todas
+          Tarjetas
+        </button>
+        <button
+          className={`navbtn ${activeView === 'charts' ? 'active' : ''}`}
+          onClick={() => setActiveView('charts')}
+        >
+          Progreso
+        </button>
+        <button
+          className={`navbtn ${activeView === 'notes' ? 'active' : ''}`}
+          onClick={() => { setActiveView('notes'); if (notesList.length === 0) loadNotesList(); }}
+        >
+          Apuntes
         </button>
         <button
           className={`navbtn ${activeView === 'user' ? 'active' : ''}`}
@@ -548,9 +1254,12 @@ export default function App() {
         </button>
       </div>
 
-      <div className="greet">Hola, {userName}</div>
-      <h1>Repasos</h1>
-      <div className="sub">tarjetas con repaso espaciado</div>
+      {activeView === 'study' && (
+        <>
+          <div className="greet">Hola, {displayName(userName)}</div>
+          <h1 style={{ marginBottom: '32px' }}>Distribuidos - Repaso Final</h1>
+        </>
+      )}
 
       {/* Selector de Mazos (solo se muestra en Estudiar) */}
       {activeView === 'study' && (
@@ -559,7 +1268,7 @@ export default function App() {
             <button
               key={d}
               className={`deckbtn ${d === currentDeck ? 'active' : ''}`}
-              onClick={() => { setCurrentDeck(d); setIdx(0); setFlipped(false); }}
+              onClick={() => { setCurrentDeck(d); setIdx(0); setFlipped(false); setReviewHistory([]); }}
             >
               {d}
             </button>
@@ -571,12 +1280,20 @@ export default function App() {
       {activeView === 'study' && (
         <div className="stage">
           <div className="toprow">
+            <button
+              className="restart"
+              onClick={handleUndo}
+              disabled={reviewHistory.length === 0}
+              style={{ visibility: reviewHistory.length === 0 ? 'hidden' : 'visible' }}
+            >
+              ‹ Anterior
+            </button>
             <div className="counter">
-              {queue.length > 0 ? `${idx + 1} / ${queue.length}` : ''}
+              {queue.length > 0 ? `${Math.min(idx + 1, queue.length)} / ${queue.length}` : ''}
             </div>
           </div>
 
-          <div className={`cardwrap ${flipped ? 'flipped' : ''}`} onClick={() => !flipped && setFlipped(true)}>
+          <div className={`cardwrap ${flipped ? 'flipped' : ''}`} onClick={() => queue[idx] && !flipped && setFlipped(true)}>
             {queue.length === 0 ? (
               <div className="card front">
                 <div className="empty">
@@ -584,138 +1301,339 @@ export default function App() {
                   No hay tarjetas pendientes en este mazo
                 </div>
               </div>
+            ) : deckCompleted ? (
+              <div className="card front">
+                <div className="empty">
+                  <span className="big">🎉</span>
+                  ¡Completaste todas las tarjetas de este mazo!
+                </div>
+              </div>
             ) : (
               <>
                 <div className="card front">
                   <span className="tag">{queue[idx]?.deck}</span>
+                  {queue[idx]?.rating && (
+                    <span className="ratedBadge">✓ {RATING_LABELS[queue[idx].rating]}</span>
+                  )}
                   <span>{queue[idx]?.front}</span>
                 </div>
                 <div className="card back">
                   <span className="tag">{queue[idx]?.deck}</span>
+                  {queue[idx]?.rating && (
+                    <span className="ratedBadge">✓ {RATING_LABELS[queue[idx].rating]}</span>
+                  )}
                   <span>{queue[idx]?.back}</span>
                 </div>
               </>
             )}
           </div>
 
-          {queue.length > 0 && (
+          {queue.length > 0 && idx < queue.length && (
             <>
               {!flipped ? (
                 <button className="answerbtn" onClick={() => setFlipped(true)}>
                   Mostrar respuesta
                 </button>
+              ) : queue[idx]?.rating === 'easy' ? (
+                <div className="ratedBlock">
+                  <div className="ratedBlock-label">
+                    Ya calificada: <strong>{RATING_LABELS[queue[idx].rating]}</strong>
+                  </div>
+                  <div className="controls" style={{ marginTop: 0 }}>
+                    <button className="answerbtn" style={{ margin: 0 }} onClick={handleChangeRating}>
+                      ✎ Corregir
+                    </button>
+                    <button className="answerbtn" style={{ margin: 0 }} onClick={handleSkip}>
+                      Siguiente →
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="controls">
-                  <button className="b-bad" onClick={() => handleRate(0)}>De nuevo ({queue[idx]?.again_count || 0})</button>
-                  <button className="b-mid" onClick={() => handleRate(1)}>Difícil ({queue[idx]?.hard_count || 0})</button>
-                  <button className="b-good" onClick={() => handleRate(2)}>Fácil ({queue[idx]?.easy_count || 0})</button>
+                  <button className="b-bad" onClick={() => handleRate('again')}>De nuevo</button>
+                  <button className="b-mid" onClick={() => handleRate('hard')}>Difícil</button>
+                  <button className="b-good" onClick={() => handleRate('easy')}>Fácil</button>
                 </div>
               )}
             </>
           )}
 
           <div className="hint">
-            conteo de repasos por tarjeta
+            De nuevo/Difícil vuelven a aparecer en esta sesión · Fácil la da por aprendida
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '24px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center', marginTop: '24px' }}>
+            <button className="restart" onClick={handleGoToStart}>
+              ⇤ volver al inicio del mazo
+            </button>
             <button className="restart" onClick={handleRestartDeck}>
-              ↺ reiniciar mazo
+              ↺ reiniciar estadísticas {currentDeck === 'Todos' ? 'de todos los mazos' : 'del mazo'}
             </button>
           </div>
         </div>
       )}
 
-      {/* VISTA: AGREGAR TARJETA */}
-      {activeView === 'add' && (
+      {/* VISTA: MAZOS (Agregar/Quitar) */}
+      {activeView === 'decks' && (
         <div className="addbar">
-          <h2>Agregar tarjeta</h2>
+          <h2>Mazos</h2>
           <input
-            list="add-decks"
-            placeholder="Elegí o escribí un mazo..."
-            value={deckInput}
-            onChange={(e) => setDeckInput(e.target.value)}
+            placeholder="Nombre del nuevo mazo"
+            value={newDeckName}
+            onChange={(e) => setNewDeckName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleAddDeck()}
           />
-          <datalist id="add-decks">
-            {[...new Set(cards.map((c) => c.deck))].map((d) => (
-              <option key={d} value={d} />
-            ))}
-          </datalist>
-          <textarea
-            placeholder="Frente"
-            rows="2"
-            value={frontText}
-            onChange={(e) => setFrontText(e.target.value)}
-          />
-          <textarea
-            placeholder="Dorso"
-            rows="2"
-            value={backText}
-            onChange={(e) => setBackText(e.target.value)}
-          />
-          <button onClick={handleAddCard}>Agregar tarjeta</button>
-        </div>
-      )}
-
-      {/* VISTA: LISTA DE TARJETAS */}
-      {activeView === 'list' && (
-        <div className="addbar">
-          <h2>Todas las tarjetas</h2>
-          <div id="listContainer">
-            {cards.length === 0 ? (
-              <div className="emptylist">No hay tarjetas todavía.</div>
+          <button onClick={handleAddDeck} disabled={!newDeckName.trim()}>+ Agregar mazo</button>
+          <div id="listContainer" style={{ marginTop: '28px' }}>
+            {existingDeckNames.length === 0 ? (
+              <div className="emptylist">No hay mazos todavía.</div>
             ) : (
-              cards.map((card) => (
-                <div key={card.id} className={`listrow ${editingId === card.id ? 'editing' : ''}`}>
-                  {editingId === card.id ? (
-                    <>
-                      <input
-                        list="edit-decks"
-                        value={editDeck}
-                        onChange={(e) => setEditDeck(e.target.value)}
-                        placeholder="Elegí o escribí un mazo..."
-                      />
-                      <datalist id="edit-decks">
-                        {[...new Set(cards.map((c) => c.deck))].map((d) => (
-                          <option key={d} value={d} />
-                        ))}
-                      </datalist>
-                      <textarea
-                        rows="2"
-                        value={editFront}
-                        onChange={(e) => setEditFront(e.target.value)}
-                        placeholder="Frente"
-                      />
-                      <textarea
-                        rows="2"
-                        value={editBack}
-                        onChange={(e) => setEditBack(e.target.value)}
-                        placeholder="Dorso"
-                      />
-                      <div className="lr-actions">
-                        <button className="saveB" onClick={() => handleSaveEdit(card.id)}>Guardar</button>
-                        <button className="cancelB" onClick={() => setEditingId(null)}>Cancelar</button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="listrow-content">
-                        <div className="lr-deck">
-                          {card.deck} <span style={{fontSize: '0.8rem', color: '#888', fontWeight: 'normal'}}>por {card.user_name || 'Desconocido'}</span>
+              existingDeckNames.map((name) => {
+                const count = cards.filter((c) => c.deck === name).length;
+                const isEditing = editingDeckName === name;
+                return (
+                  <div key={name} className={`listrow ${isEditing ? 'editing' : ''}`}>
+                    {isEditing ? (
+                      <>
+                        <input
+                          value={editDeckNameInput}
+                          onChange={(e) => setEditDeckNameInput(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && handleSaveEditDeck()}
+                          autoFocus
+                        />
+                        <div className="lr-actions">
+                          <button className="saveB" onClick={handleSaveEditDeck} disabled={!editDeckNameInput.trim()}>Guardar</button>
+                          <button className="cancelB" onClick={() => setEditingDeckName(null)}>Cancelar</button>
                         </div>
-                        <div className="lr-front">{card.front}</div>
-                      </div>
-                      <div className="lr-actions">
-                        <button onClick={() => startEditing(card)}>Editar</button>
-                        <button onClick={() => handleDeleteCard(card.id)}>Borrar</button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))
+                      </>
+                    ) : (
+                      <>
+                        <div className="listrow-content">
+                          <div className="lr-deck">{name}</div>
+                          <div className="lr-front" style={{ color: 'var(--dim)' }}>
+                            {count} tarjeta{count !== 1 ? 's' : ''}
+                          </div>
+                        </div>
+                        <div className="lr-actions">
+                          <button onClick={() => startEditingDeck(name)}>Editar</button>
+                          <button onClick={() => handleDeleteDeck(name)}>Quitar</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
+      )}
+
+      {/* VISTA: TARJETAS (Agregar arriba, listado abajo) */}
+      {activeView === 'list' && (
+        <>
+          <div className="addbar">
+            <h2>Agregar tarjeta</h2>
+            {existingDeckNames.length === 0 ? (
+              <div className="emptylist">
+                Todavía no hay mazos. Creá uno primero en la pestaña "Mazos".
+              </div>
+            ) : (
+              <>
+                <select
+                  value={deckInput}
+                  onChange={(e) => setDeckInput(e.target.value)}
+                >
+                  <option value="" disabled>Elegí un mazo...</option>
+                  {existingDeckNames.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+                <textarea
+                  placeholder="Frente"
+                  rows="2"
+                  value={frontText}
+                  onChange={(e) => setFrontText(e.target.value)}
+                />
+                <textarea
+                  placeholder="Dorso"
+                  rows="2"
+                  value={backText}
+                  onChange={(e) => setBackText(e.target.value)}
+                />
+                <button onClick={handleAddCard}>Agregar tarjeta</button>
+              </>
+            )}
+          </div>
+
+          <div className="addbar">
+            <h2>Todas las tarjetas</h2>
+            {cards.length > 0 && (
+              <div className="togglebar">
+                <button
+                  className={`togglebtn ${listDeckFilter === 'Todos' ? 'active' : ''}`}
+                  onClick={() => setListDeckFilter('Todos')}
+                >
+                  Todos
+                </button>
+                {existingDeckNames.map((d) => (
+                  <button
+                    key={d}
+                    className={`togglebtn ${listDeckFilter === d ? 'active' : ''}`}
+                    onClick={() => setListDeckFilter(d)}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div id="listContainer">
+              {cards.length === 0 ? (
+                <div className="emptylist">No hay tarjetas todavía.</div>
+              ) : cards.filter((c) => listDeckFilter === 'Todos' || c.deck === listDeckFilter).length === 0 ? (
+                <div className="emptylist">No hay tarjetas en este mazo.</div>
+              ) : (
+                cards
+                  .filter((c) => listDeckFilter === 'Todos' || c.deck === listDeckFilter)
+                  .map((card) => (
+                  <div key={card.id} className={`listrow ${editingId === card.id ? 'editing' : ''}`}>
+                    {editingId === card.id ? (
+                      <>
+                        <select
+                          value={editDeck}
+                          onChange={(e) => setEditDeck(e.target.value)}
+                        >
+                          <option value="" disabled>Elegí un mazo...</option>
+                          {existingDeckNames.map((d) => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                        </select>
+                        <textarea
+                          rows="2"
+                          value={editFront}
+                          onChange={(e) => setEditFront(e.target.value)}
+                          placeholder="Frente"
+                        />
+                        <textarea
+                          rows="2"
+                          value={editBack}
+                          onChange={(e) => setEditBack(e.target.value)}
+                          placeholder="Dorso"
+                        />
+                        <div className="lr-actions">
+                          <button className="saveB" onClick={() => handleSaveEdit(card.id)}>Guardar</button>
+                          <button className="cancelB" onClick={() => setEditingId(null)}>Cancelar</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="listrow-content">
+                          <div className="lr-deck">
+                            <span className="lr-deck-badge">{card.deck}</span>
+                            <span className="lr-author">por {displayName(card.user_name) || 'Desconocido'}</span>
+                          </div>
+                          <div className="lr-front">{card.front}</div>
+                        </div>
+                        <div className="lr-actions">
+                          <button onClick={() => startEditing(card)}>Editar</button>
+                          <button onClick={() => handleDeleteCard(card.id)}>Borrar</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </>
+      )}
+      {/* VISTA: GRÁFICOS */}
+      {activeView === 'charts' && (
+        <div className="addbar">
+          <div className="togglebar">
+            <button
+              className={`togglebtn ${chartUser === 'all' ? 'active' : ''}`}
+              onClick={() => setChartUser('all')}
+            >
+              Todos
+            </button>
+            {VALID_USERS.map((u) => (
+              <button
+                key={u}
+                className={`togglebtn ${chartUser === u ? 'active' : ''}`}
+                onClick={() => setChartUser(u)}
+              >
+                {displayName(u)}
+              </button>
+            ))}
+          </div>
+
+          <h2>Progreso total</h2>
+          <ProgressBar title="Todos los mazos" stats={progressStats.overall} />
+
+          <h2 style={{ marginTop: '32px' }}>Progreso por mazo</h2>
+          {progressStats.byDeck.length === 0 ? (
+            <div className="emptylist">No hay mazos todavía.</div>
+          ) : (
+            progressStats.byDeck.map((d) => (
+              <ProgressBar key={d.deck} title={d.deck} stats={d} />
+            ))
+          )}
+        </div>
+      )}
+      {/* VISTA: APUNTES (resúmenes por clase, traídos del repo público de la materia) */}
+      {activeView === 'notes' && (
+        <>
+          <div className="addbar">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: notesList.length > 0 ? '16px' : 0 }}>
+              <h2 style={{ margin: 0 }}>Apuntes</h2>
+              <button
+                type="button"
+                className="linklike"
+                onClick={loadNotesList}
+                disabled={notesLoading}
+              >
+                {notesLoading ? 'Actualizando…' : '↻ Actualizar'}
+              </button>
+            </div>
+
+            {notesError && notesList.length === 0 ? (
+              <div className="emptylist">{notesError}</div>
+            ) : notesList.length === 0 ? (
+              <div className="emptylist">{notesLoading ? 'Cargando lista de clases…' : 'No hay apuntes cargados todavía.'}</div>
+            ) : (
+              <div className="togglebar togglebar-stacked">
+                {notesList.map((note) => (
+                  <button
+                    key={note.name}
+                    className={`togglebtn notebtn ${selectedNote === note.name ? 'active' : ''}`}
+                    onClick={() => { setSelectedNote(note.name); loadNoteContent(note.name); }}
+                  >
+                    {note.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {notesList.length > 0 && (
+            <div className="addbar">
+              {!selectedNote ? (
+                <div className="emptylist">Elegí una clase para ver el resumen.</div>
+              ) : !notesContent[selectedNote] ? (
+                <div className="emptylist">{notesError || 'Cargando apunte…'}</div>
+              ) : (
+                <div className="notecontent">
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{ img: ({ src, alt }) => <NoteImage src={src} alt={alt} /> }}
+                  >
+                    {notesContent[selectedNote]}
+                  </ReactMarkdown>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
       {/* VISTA: USUARIO */}
       {activeView === 'user' && (
@@ -723,7 +1641,7 @@ export default function App() {
           <h2>Información de Usuario</h2>
           <div style={{ margin: '24px 0', textAlign: 'center' }}>
             <p style={{ fontSize: '16px' }}>
-              Conectado como: <strong style={{ color: 'var(--accent)' }}>{userName}</strong>
+              Conectado como: <strong style={{ color: 'var(--accent)' }}>{displayName(userName)}</strong>
             </p>
             <p style={{ fontSize: '12px', color: 'var(--dim)', marginTop: '8px' }}>
               Tus tarjetas están sincronizadas con la base de datos de Supabase bajo este nombre.
