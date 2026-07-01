@@ -294,7 +294,7 @@ export default function App() {
     return cards
       .filter((c) => currentDeck === 'Todos' || c.deck === currentDeck)
       .filter((c) => c.due <= now)
-      .sort((a, b) => a.due - b.due);
+      .sort(() => Math.random() - 0.5); // Orden aleatorio
   }, [cards, currentDeck]);
 
   // Asegurar que el índice no quede fuera de rango
