@@ -26,15 +26,13 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   // --- Estados de formulario (Agregar Tarjeta) ---
-  const [addDeckSelect, setAddDeckSelect] = useState('');
-  const [newDeckName, setNewDeckName] = useState('');
+  const [deckInput, setDeckInput] = useState('');
   const [frontText, setFrontText] = useState('');
   const [backText, setBackText] = useState('');
 
   // --- Estados de edición en la lista ---
   const [editingId, setEditingId] = useState(null);
   const [editDeck, setEditDeck] = useState('');
-  const [editNewDeck, setEditNewDeck] = useState('');
   const [editFront, setEditFront] = useState('');
   const [editBack, setEditBack] = useState('');
 
@@ -412,7 +410,7 @@ export default function App() {
   const handleAddCard = async () => {
     const front = frontText.trim();
     const back = backText.trim();
-    const deck = (newDeckName.trim() || addDeckSelect || 'General');
+    const deck = deckInput.trim() || 'General';
 
     if (!front || !back) return;
 
@@ -432,8 +430,7 @@ export default function App() {
     // Resetear formulario
     setFrontText('');
     setBackText('');
-    setNewDeckName('');
-    setAddDeckSelect('');
+    setDeckInput('');
     
     // Ir a la pestaña de estudio
     setActiveView('study');
@@ -449,7 +446,6 @@ export default function App() {
   const startEditing = (card) => {
     setEditingId(card.id);
     setEditDeck(card.deck);
-    setEditNewDeck('');
     setEditFront(card.front);
     setEditBack(card.back);
   };
@@ -459,7 +455,7 @@ export default function App() {
     const targetCard = cards.find(c => c.id === id);
     if (!targetCard) return;
 
-    const deck = editNewDeck.trim() || editDeck || 'General';
+    const deck = editDeck.trim() || 'General';
 
     const updatedCard = {
       ...targetCard,
@@ -496,6 +492,25 @@ export default function App() {
         <div style={{ display: 'flex', gap: '16px', width: '100%', marginTop: '12px' }}>
           <button style={{ flex: 1 }} onClick={() => handleStart('tania')}>Tania</button>
           <button style={{ flex: 1 }} onClick={() => handleStart('santiago')}>Santiago</button>
+        </div>
+        
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '60px' }}>
+          <button 
+            onClick={() => { localStorage.clear(); window.location.reload(); }} 
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--dim)',
+              fontSize: '10px',
+              opacity: 0.15,
+              cursor: 'pointer',
+              transition: 'opacity 0.2s'
+            }}
+            onMouseEnter={(e) => e.target.style.opacity = 0.8}
+            onMouseLeave={(e) => e.target.style.opacity = 0.15}
+          >
+            Borrar caché
+          </button>
         </div>
       </div>
     );
@@ -615,20 +630,17 @@ export default function App() {
       {activeView === 'add' && (
         <div className="addbar">
           <h2>Agregar tarjeta</h2>
-          <select
-            value={addDeckSelect}
-            onChange={(e) => setAddDeckSelect(e.target.value)}
-          >
-            <option value="">— elegí mazo —</option>
-            {[...new Set(cards.map((c) => c.deck))].map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
           <input
-            placeholder="…o mazo nuevo"
-            value={newDeckName}
-            onChange={(e) => setNewDeckName(e.target.value)}
+            list="add-decks"
+            placeholder="Elegí o escribí un mazo..."
+            value={deckInput}
+            onChange={(e) => setDeckInput(e.target.value)}
           />
+          <datalist id="add-decks">
+            {[...new Set(cards.map((c) => c.deck))].map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
           <textarea
             placeholder="Frente"
             rows="2"
@@ -657,20 +669,17 @@ export default function App() {
                 <div key={card.id} className={`listrow ${editingId === card.id ? 'editing' : ''}`}>
                   {editingId === card.id ? (
                     <>
-                      <select
+                      <input
+                        list="edit-decks"
                         value={editDeck}
                         onChange={(e) => setEditDeck(e.target.value)}
-                      >
-                        <option value="">— seleccioná mazo —</option>
-                        {[...new Set(cards.map((c) => c.deck))].map((d) => (
-                          <option key={d} value={d}>{d}</option>
-                        ))}
-                      </select>
-                      <input
-                        value={editNewDeck}
-                        onChange={(e) => setEditNewDeck(e.target.value)}
-                        placeholder="…o mazo nuevo"
+                        placeholder="Elegí o escribí un mazo..."
                       />
+                      <datalist id="edit-decks">
+                        {[...new Set(cards.map((c) => c.deck))].map((d) => (
+                          <option key={d} value={d} />
+                        ))}
+                      </datalist>
                       <textarea
                         rows="2"
                         value={editFront}
