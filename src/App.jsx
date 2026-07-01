@@ -30,6 +30,7 @@ export default function App() {
   const [idx, setIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [globalDecks, setGlobalDecks] = useState([]);
 
   // --- Estados de formulario (Agregar Tarjeta) ---
   const [addDeckSelect, setAddDeckSelect] = useState('');
@@ -135,6 +136,12 @@ export default function App() {
       }
 
       try {
+        // Cargar mazos globales (para que aparezcan en los dropdowns)
+        const { data: globalData } = await supabase.from('cards').select('deck');
+        if (globalData) {
+          setGlobalDecks([...new Set(globalData.map(c => c.deck))]);
+        }
+
         const { data, error } = await supabase
           .from('cards')
           .select('*')
@@ -290,10 +297,11 @@ export default function App() {
     setActiveView('study');
   };
 
-  // --- Obtener mazos disponibles ---
+  // --- Obtener mazos disponibles (globales + locales) ---
   const decksList = useMemo(() => {
-    return ['Todos', ...new Set(cards.map((c) => c.deck))];
-  }, [cards]);
+    const localDecks = cards.map((c) => c.deck);
+    return ['Todos', ...new Set([...globalDecks, ...localDecks])];
+  }, [cards, globalDecks]);
 
   // --- Cola de repaso (Cards vencidas o due <= now) ---
   const queue = useMemo(() => {
