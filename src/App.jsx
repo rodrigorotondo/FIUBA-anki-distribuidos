@@ -8,7 +8,8 @@ const DECKS_KEY = 'anki_decks_v1';
 const NAME_KEY = 'anki_username_v1';
 const PENDING_KEY = 'anki_pending_syncs_v1';
 const NOTES_LIST_KEY = 'anki_notes_list_v1';
-const NOTES_CONTENT_KEY = 'anki_notes_content_v1';
+// v2: bump para invalidar cachés viejas con rutas de imagen pre-refactor (ver Clase02)
+const NOTES_CONTENT_KEY = 'anki_notes_content_v2';
 const ALL_PROGRESS_KEY = 'anki_all_progress_v1';
 const PENDING_RETRY_INTERVAL_MS = 45000;
 
@@ -468,8 +469,8 @@ export default function App() {
   };
 
   // --- Apuntes: traer el contenido markdown de una clase puntual (con caché) ---
-  const loadNoteContent = async (name) => {
-    if (notesContent[name]) return; // ya está en caché
+  const loadNoteContent = async (name, force = false) => {
+    if (notesContent[name] && !force) return; // ya está en caché
 
     setNotesError('');
     try {
@@ -2027,6 +2028,15 @@ export default function App() {
                 <div className="emptylist">{notesError || 'Cargando apunte…'}</div>
               ) : (
                 <div className="notecontent">
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+                    <button
+                      type="button"
+                      className="linklike"
+                      onClick={() => loadNoteContent(selectedNote, true)}
+                    >
+                      ↻ Recargar apunte
+                    </button>
+                  </div>
                   <ReactMarkdown
                     remarkPlugins={[remarkGfm]}
                     components={{ img: ({ src, alt }) => <NoteImage src={src} alt={alt} /> }}
