@@ -207,6 +207,11 @@ export default function App() {
   // --- Filtro de mazo en "Todas las tarjetas" ---
   const [listDeckFilter, setListDeckFilter] = useState('Todos');
 
+  // --- Pestaña "Repaso": recorrer tarjetas ya marcadas como Fácil, por si conviene bajarlas ---
+  const [reviewDeckFilter, setReviewDeckFilter] = useState('Todos');
+  const [reviewIdx, setReviewIdx] = useState(0);
+  const [reviewFlipped, setReviewFlipped] = useState(false);
+
   // --- Monitorear estado de red y sincronizar pendientes ---
   useEffect(() => {
     const handleOnline = () => {
@@ -1062,6 +1067,41 @@ export default function App() {
     await syncSaveCard(updatedCard);
   };
 
+  // --- Cola de repaso: tarjetas ya marcadas "Fácil" (por mazo), para poder bajarlas si
+  // al volver a verlas no te acordás. No se reordena en cada acción como en Estudiar: al
+  // bajar una tarjeta simplemente sale del filtro y las siguientes se corren un lugar. ---
+  const reviewQueue = useMemo(() => {
+    return cards.filter(
+      (c) => c.rating === 'easy' && (reviewDeckFilter === 'Todos' || c.deck === reviewDeckFilter)
+    );
+  }, [cards, reviewDeckFilter]);
+
+  useEffect(() => {
+    if (reviewIdx >= reviewQueue.length && reviewIdx !== 0) setReviewIdx(0);
+  }, [reviewQueue, reviewIdx]);
+
+  // --- Bajar una tarjeta de "Fácil" a "De nuevo"/"Difícil" desde la pestaña Repaso ---
+  const handleReviewDowngrade = async (rating) => {
+    const currentCard = reviewQueue[reviewIdx];
+    if (!currentCard) return;
+
+    const updatedCard = { ...currentCard, rating };
+    setCards((prev) => prev.map((c) => (c.id === currentCard.id ? updatedCard : c)));
+    await syncSaveCard(updatedCard);
+    setReviewFlipped(false);
+  };
+
+  // --- Confirmar que sigue siendo fácil y pasar a la próxima (da la vuelta al llegar al final) ---
+  const handleReviewKeepEasy = () => {
+    setReviewFlipped(false);
+    setReviewIdx((i) => (i + 1 >= reviewQueue.length ? 0 : i + 1));
+  };
+
+  const handleReviewPrev = () => {
+    setReviewFlipped(false);
+    setReviewIdx((i) => Math.max(i - 1, 0));
+  };
+
   // --- Volver a ver la tarjeta anterior (solo navegación: no permite recalificarla) ---
   const handleUndo = () => {
     if (reviewHistory.length === 0) return;
@@ -1316,6 +1356,12 @@ export default function App() {
           Estudiar
         </button>
         <button
+          className={`navbtn ${activeView === 'review' ? 'active' : ''}`}
+          onClick={() => { setActiveView('review'); setReviewFlipped(false); }}
+        >
+          Repaso
+        </button>
+        <button
           className={`navbtn ${activeView === 'decks' ? 'active' : ''}`}
           onClick={() => setActiveView('decks')}
         >
@@ -1486,6 +1532,107 @@ export default function App() {
             <button className="restart" onClick={handleRestartDeck}>
               ↺ reiniciar estadísticas {currentDeck === 'Todos' ? 'de todos los mazos' : 'del mazo'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Selector de Mazos (solo se muestra en Repaso) */}
+      {activeView === 'review' && (
+        <div className="deckbar">
+          {decksList.map((d) => (
+            <button
+              key={d}
+              className={`deckbtn ${d === reviewDeckFilter ? 'active' : ''}`}
+              onClick={() => { setReviewDeckFilter(d); setReviewIdx(0); setReviewFlipped(false); }}
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* VISTA: REPASO (tarjetas ya marcadas Fácil, por si al volver a verlas no te acordás) */}
+      {activeView === 'review' && (
+        <div className="stage">
+          <div className="toprow">
+            <button
+              className="restart"
+              onClick={handleReviewPrev}
+              disabled={reviewIdx === 0}
+              style={{ visibility: reviewIdx === 0 ? 'hidden' : 'visible' }}
+            >
+              ‹ Anterior
+            </button>
+            <div className="counter">
+              {reviewQueue.length > 0 ? `${reviewIdx + 1} / ${reviewQueue.length} fáciles` : ''}
+            </div>
+          </div>
+
+          <div
+            className={`cardwrap ${reviewFlipped ? 'flipped' : ''}`}
+            onClick={() => reviewQueue[reviewIdx] && !reviewFlipped && setReviewFlipped(true)}
+          >
+            <div className="card card-spacer" aria-hidden="true">
+              {reviewQueue.length === 0 ? (
+                <div className="empty">
+                  <span className="big">🎉</span>
+                  Todavía no marcaste ninguna tarjeta como Fácil en este mazo
+                </div>
+              ) : (
+                <div className="card-content">
+                  {!reviewFlipped
+                    ? reviewQueue[reviewIdx]?.image_url && <img className="card-image" src={reviewQueue[reviewIdx].image_url} alt="" />
+                    : reviewQueue[reviewIdx]?.back_image_url && <img className="card-image" src={reviewQueue[reviewIdx].back_image_url} alt="" />}
+                  <span className="card-text">{!reviewFlipped ? reviewQueue[reviewIdx]?.front : reviewQueue[reviewIdx]?.back}</span>
+                </div>
+              )}
+            </div>
+
+            {reviewQueue.length === 0 ? (
+              <div className="card front">
+                <div className="empty">
+                  <span className="big">🎉</span>
+                  Todavía no marcaste ninguna tarjeta como Fácil en este mazo
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="card front">
+                  <span className="tag">{reviewQueue[reviewIdx]?.deck}</span>
+                  <div className="card-content">
+                    {reviewQueue[reviewIdx]?.image_url && <img className="card-image" src={reviewQueue[reviewIdx].image_url} alt="" />}
+                    <span className="card-text">{reviewQueue[reviewIdx]?.front}</span>
+                  </div>
+                </div>
+                <div className="card back">
+                  <span className="tag">{reviewQueue[reviewIdx]?.deck}</span>
+                  <div className="card-content">
+                    {reviewQueue[reviewIdx]?.back_image_url && <img className="card-image" src={reviewQueue[reviewIdx].back_image_url} alt="" />}
+                    <span className="card-text">{reviewQueue[reviewIdx]?.back}</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {reviewQueue.length > 0 && (
+            <>
+              {!reviewFlipped ? (
+                <button className="answerbtn" onClick={() => setReviewFlipped(true)}>
+                  Mostrar respuesta
+                </button>
+              ) : (
+                <div className="controls">
+                  <button className="b-bad" onClick={() => handleReviewDowngrade('again')}>De nuevo</button>
+                  <button className="b-mid" onClick={() => handleReviewDowngrade('hard')}>Difícil</button>
+                  <button className="b-good" onClick={handleReviewKeepEasy}>Sigue fácil →</button>
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="hint">
+            Repasá las que ya diste por aprendidas · De nuevo/Difícil la sacan de esta lista y la vuelven a la cola de Estudiar
           </div>
         </div>
       )}
