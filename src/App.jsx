@@ -205,8 +205,9 @@ export default function App() {
   const [editBackRemoveImage, setEditBackRemoveImage] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  // --- Filtro de mazo en "Todas las tarjetas" ---
+  // --- Filtro de mazo y búsqueda de texto en "Todas las tarjetas" ---
   const [listDeckFilter, setListDeckFilter] = useState('Todos');
+  const [listSearchQuery, setListSearchQuery] = useState('');
 
   // --- Pestaña "Repaso": recorrer tarjetas ya marcadas como Fácil, por si conviene bajarlas ---
   const [reviewDeckFilter, setReviewDeckFilter] = useState('Todos');
@@ -910,6 +911,18 @@ export default function App() {
   }, [cards, decks]);
 
   const decksList = useMemo(() => ['Todos', ...existingDeckNames], [existingDeckNames]);
+
+  // --- Tarjetas de "Todas las tarjetas": filtradas por mazo y por texto (frente/dorso) ---
+  const listFilteredCards = useMemo(() => {
+    const query = listSearchQuery.trim().toLowerCase();
+    return cards.filter((c) => {
+      const matchesDeck = listDeckFilter === 'Todos' || c.deck === listDeckFilter;
+      const matchesQuery = !query
+        || c.front?.toLowerCase().includes(query)
+        || c.back?.toLowerCase().includes(query);
+      return matchesDeck && matchesQuery;
+    });
+  }, [cards, listDeckFilter, listSearchQuery]);
 
   // --- Orden aleatorio de la cola: se fija por mazo y solo se vuelve a barajar si
   // cambian las tarjetas que lo componen (no en cada calificación), para que "Anterior"
@@ -1822,14 +1835,23 @@ export default function App() {
                 ))}
               </div>
             )}
+            {cards.length > 0 && (
+              <input
+                type="text"
+                placeholder="Buscar en frente o dorso..."
+                value={listSearchQuery}
+                onChange={(e) => setListSearchQuery(e.target.value)}
+              />
+            )}
             <div id="listContainer">
               {cards.length === 0 ? (
                 <div className="emptylist">No hay tarjetas todavía.</div>
-              ) : cards.filter((c) => listDeckFilter === 'Todos' || c.deck === listDeckFilter).length === 0 ? (
-                <div className="emptylist">No hay tarjetas en este mazo.</div>
+              ) : listFilteredCards.length === 0 ? (
+                <div className="emptylist">
+                  {listSearchQuery ? 'No hay tarjetas que coincidan con la búsqueda.' : 'No hay tarjetas en este mazo.'}
+                </div>
               ) : (
-                cards
-                  .filter((c) => listDeckFilter === 'Todos' || c.deck === listDeckFilter)
+                listFilteredCards
                   .map((card) => (
                   <div key={card.id} className={`listrow ${editingId === card.id ? 'editing' : ''}`}>
                     {editingId === card.id ? (
