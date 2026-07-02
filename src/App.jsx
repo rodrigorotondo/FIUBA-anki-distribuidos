@@ -1508,9 +1508,14 @@ export default function App() {
           {queue.length > 0 && idx < queue.length && (
             <>
               {!flipped ? (
-                <button className="answerbtn" onClick={() => setFlipped(true)}>
-                  Mostrar respuesta
-                </button>
+                <div className="controls">
+                  <button className="answerbtn" style={{ margin: 0, flex: 2 }} onClick={() => setFlipped(true)}>
+                    Mostrar respuesta
+                  </button>
+                  <button className="answerbtn" style={{ margin: 0, flex: 1, background: 'var(--mid)' }} onClick={handleSkip}>
+                    Pasapalabra ⏭
+                  </button>
+                </div>
               ) : queue[idx]?.rating === 'easy' ? (
                 <div className="ratedBlock">
                   <div className="ratedBlock-label">
