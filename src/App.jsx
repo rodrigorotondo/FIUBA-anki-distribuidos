@@ -89,15 +89,39 @@ export default function App() {
   // --- Estados principales ---
   const [userName, setUserName] = useState('');
   const [cards, setCards] = useState([]);
-  const [currentDeck, setCurrentDeck] = useState(() => localStorage.getItem('anki_current_deck') || 'Todos');
+  const [currentDecks, setCurrentDecks] = useState(() => {
+    const raw = localStorage.getItem('anki_current_deck');
+    if (!raw) return ['Todos'];
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch (e) {
+      // Valor antiguo: un solo nombre de mazo guardado como texto plano
+      return [raw];
+    }
+    return ['Todos'];
+  });
+
+  // --- Selecciona/deselecciona un mazo para estudiar varios a la vez.
+  // "Todos" es excluyente: elegirlo limpia el resto, y elegir uno específico lo saca de la selección ---
+  const toggleCurrentDeck = (name) => {
+    setCurrentDecks((prev) => {
+      if (name === 'Todos') return ['Todos'];
+      const withoutTodos = prev.filter((d) => d !== 'Todos');
+      const next = withoutTodos.includes(name)
+        ? withoutTodos.filter((d) => d !== name)
+        : [...withoutTodos, name];
+      return next.length === 0 ? ['Todos'] : next;
+    });
+  };
   const [activeView, setActiveView] = useState(() => {
     const saved = localStorage.getItem('anki_active_view') || 'study';
     return saved === 'add' ? 'list' : saved; // 'add' se fusionó con 'list'
   }); // 'study' | 'list' | 'decks' | 'charts' | 'notes' | 'user'
 
   useEffect(() => {
-    localStorage.setItem('anki_current_deck', currentDeck);
-  }, [currentDeck]);
+    localStorage.setItem('anki_current_deck', JSON.stringify(currentDecks));
+  }, [currentDecks]);
 
   useEffect(() => {
     localStorage.setItem('anki_active_view', activeView);
@@ -789,7 +813,7 @@ export default function App() {
       return next;
     });
 
-    if (currentDeck === oldName) setCurrentDeck(newName);
+    setCurrentDecks((prev) => (prev.includes(oldName) ? prev.map((d) => (d === oldName ? newName : d)) : prev));
 
     // 2. Intentar escribir en Supabase (mazo + reasignación masiva de tarjetas)
     let syncSuccess = false;
@@ -873,9 +897,10 @@ export default function App() {
       writePending(pending);
     }
 
-    if (currentDeck === name) {
-      setCurrentDeck('Todos');
-    }
+    setCurrentDecks((prev) => {
+      const next = prev.filter((d) => d !== name);
+      return next.length === 0 ? ['Todos'] : next;
+    });
   };
 
   // --- Registro de nombre ---
@@ -897,7 +922,7 @@ export default function App() {
     setUserName('');
     setCards([]);
     setDecks([]);
-    setCurrentDeck('Todos');
+    setCurrentDecks(['Todos']);
     setIdx(0);
     setFlipped(false);
     setActiveView('study');
@@ -911,6 +936,17 @@ export default function App() {
   }, [cards, decks]);
 
   const decksList = useMemo(() => ['Todos', ...existingDeckNames], [existingDeckNames]);
+
+  // --- Texto para referirse a la selección activa de mazos (uno, varios, o todos) ---
+  const isAllDecksSelected = currentDecks.includes('Todos');
+  const activeDeckLabel = isAllDecksSelected
+    ? 'de todos los mazos'
+    : currentDecks.length > 1
+      ? 'de los mazos seleccionados'
+      : 'del mazo';
+  const emptyDeckText = !isAllDecksSelected && currentDecks.length === 1
+    ? 'este mazo'
+    : 'estos mazos';
 
   // --- Tarjetas de "Todas las tarjetas": filtradas por mazo y por texto (frente/dorso) ---
   const listFilteredCards = useMemo(() => {
@@ -929,11 +965,11 @@ export default function App() {
   // no termine mostrando otra tarjeta distinta a la que se acaba de deshacer ---
   const deckCardIds = useMemo(() => {
     return cards
-      .filter((c) => currentDeck === 'Todos' || c.deck === currentDeck)
+      .filter((c) => currentDecks.includes('Todos') || currentDecks.includes(c.deck))
       .map((c) => c.id)
       .sort()
       .join(',');
-  }, [cards, currentDeck]);
+  }, [cards, currentDecks]);
 
   const [shuffledIds, setShuffledIds] = useState([]);
 
@@ -1012,7 +1048,7 @@ export default function App() {
   // --- Reiniciar mazo activo (borra las calificaciones) ---
   const handleRestartDeck = async () => {
     const updated = cards.map((c) => {
-      if (currentDeck === 'Todos' || c.deck === currentDeck) {
+      if (currentDecks.includes('Todos') || currentDecks.includes(c.deck)) {
         const updatedCard = { ...c, rating: null };
         syncSaveCard(updatedCard);
         return updatedCard;
@@ -1420,8 +1456,8 @@ export default function App() {
           {decksList.map((d) => (
             <button
               key={d}
-              className={`deckbtn ${d === currentDeck ? 'active' : ''}`}
-              onClick={() => { setCurrentDeck(d); setIdx(0); setFlipped(false); setReviewHistory([]); }}
+              className={`deckbtn ${currentDecks.includes(d) ? 'active' : ''}`}
+              onClick={() => { toggleCurrentDeck(d); setIdx(0); setFlipped(false); setReviewHistory([]); }}
             >
               {d}
             </button>
@@ -1453,7 +1489,7 @@ export default function App() {
               {queue.length === 0 || deckCompleted ? (
                 <div className="empty">
                   <span className="big">🎉</span>
-                  {queue.length === 0 ? 'No hay tarjetas pendientes en este mazo' : '¡Completaste todas las tarjetas de este mazo!'}
+                  {queue.length === 0 ? `No hay tarjetas pendientes en ${emptyDeckText}` : `¡Completaste todas las tarjetas de ${emptyDeckText}!`}
                 </div>
               ) : (
                 <div className="card-content">
@@ -1469,14 +1505,14 @@ export default function App() {
               <div className="card front">
                 <div className="empty">
                   <span className="big">🎉</span>
-                  No hay tarjetas pendientes en este mazo
+                  No hay tarjetas pendientes en {emptyDeckText}
                 </div>
               </div>
             ) : deckCompleted ? (
               <div className="card front">
                 <div className="empty">
                   <span className="big">🎉</span>
-                  ¡Completaste todas las tarjetas de este mazo!
+                  ¡Completaste todas las tarjetas de {emptyDeckText}!
                 </div>
               </div>
             ) : (
@@ -1546,10 +1582,10 @@ export default function App() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center', marginTop: '24px' }}>
             <button className="restart" onClick={handleGoToStart}>
-              ⇤ volver al inicio del mazo
+              ⇤ volver al inicio {isAllDecksSelected || currentDecks.length > 1 ? 'de la selección' : 'del mazo'}
             </button>
             <button className="restart" onClick={handleRestartDeck}>
-              ↺ reiniciar estadísticas {currentDeck === 'Todos' ? 'de todos los mazos' : 'del mazo'}
+              ↺ reiniciar estadísticas {activeDeckLabel}
             </button>
           </div>
         </div>
