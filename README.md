@@ -14,6 +14,7 @@ Autores: Santiago Jorda, Tania Friedenberger
 - **Apuntes**: resúmenes de cada clase, traídos desde el repo de apuntes de la materia.
 - **Usuario**: selección de usuario activo.
 
+
 ## Stack
 
 - React 18 + Vite 5 (sin router ni state manager externo).
