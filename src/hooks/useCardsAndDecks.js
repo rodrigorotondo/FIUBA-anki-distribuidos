@@ -588,7 +588,7 @@ export function useCardsAndDecks({ userName }) {
   const existingDeckNames = useMemo(() => {
     const names = new Set(decks);
     cards.forEach((c) => names.add(c.deck));
-    return [...names].sort((a, b) => a.localeCompare(b));
+    return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [cards, decks]);
 
   const decksList = useMemo(() => ['Todos', ...existingDeckNames], [existingDeckNames]);
