@@ -10,6 +10,7 @@ export const toCardRow = (card, updated_at) => ({
   back: card.back,
   image_url: card.image_url || null,
   back_image_url: card.back_image_url || null,
+  exam_flag: card.exam_flag || false,
   user_name: card.user_name,
   updated_at
 });

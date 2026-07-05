@@ -326,6 +326,32 @@ h1 {
   color: var(--good);
 }
 
+.examBadge {
+  position: absolute;
+  top: 44px;
+  right: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--mid);
+}
+
+.examFlagLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dim);
+  cursor: pointer;
+  margin: 4px 0 16px;
+}
+
+.examFlagLabel input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
 .answerbtn {
   margin: 24px auto 0;
   width: 100%;
@@ -686,6 +712,17 @@ h1 {
   letter-spacing: normal;
   text-transform: none;
   color: var(--dim);
+}
+
+.lr-exam-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--mid);
+  background: rgba(224, 169, 79, 0.14);
+  border: 1px solid rgba(224, 169, 79, 0.3);
+  padding: 3px 8px;
+  border-radius: 20px;
 }
 
 .listrow .lr-front {

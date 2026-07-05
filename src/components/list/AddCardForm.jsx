@@ -13,6 +13,7 @@ export default function AddCardForm({ decks, uploadCardImage, userName, onAddCar
   const [frontImagePreview, setFrontImagePreview] = useState('');
   const [backImageFile, setBackImageFile] = useState(null);
   const [backImagePreview, setBackImagePreview] = useState('');
+  const [examFlagInput, setExamFlagInput] = useState(false);
   const [isAddingCard, setIsAddingCard] = useState(false);
 
   const handleFrontFileChange = (file) => {
@@ -49,6 +50,7 @@ export default function AddCardForm({ decks, uploadCardImage, userName, onAddCar
         back,
         image_url,
         back_image_url,
+        exam_flag: examFlagInput,
         rating: null
       };
 
@@ -62,6 +64,7 @@ export default function AddCardForm({ decks, uploadCardImage, userName, onAddCar
       setFrontImagePreview('');
       setBackImageFile(null);
       setBackImagePreview('');
+      setExamFlagInput(false);
     } finally {
       setIsAddingCard(false);
     }
@@ -126,6 +129,15 @@ export default function AddCardForm({ decks, uploadCardImage, userName, onAddCar
               Subir imágenes requiere conexión a Supabase.
             </div>
           )}
+          <label className="examFlagLabel">
+            <input
+              type="checkbox"
+              checked={examFlagInput}
+              onChange={(e) => setExamFlagInput(e.target.checked)}
+              disabled={isAddingCard}
+            />
+            🎓 Tomada en examen
+          </label>
           <button onClick={handleAddCard} disabled={isAddingCard}>
             {isAddingCard ? 'Subiendo…' : 'Agregar tarjeta'}
           </button>

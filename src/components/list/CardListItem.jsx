@@ -16,6 +16,7 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
   const [editBackImageFile, setEditBackImageFile] = useState(null);
   const [editBackImagePreview, setEditBackImagePreview] = useState(card.back_image_url || '');
   const [editBackRemoveImage, setEditBackRemoveImage] = useState(false);
+  const [editExamFlag, setEditExamFlag] = useState(card.exam_flag || false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // --- Iniciar Edición ---
@@ -29,6 +30,7 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
     setEditBackImageFile(null);
     setEditBackImagePreview(card.back_image_url || '');
     setEditBackRemoveImage(false);
+    setEditExamFlag(card.exam_flag || false);
     onStartEdit(card.id);
   };
 
@@ -73,7 +75,8 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
         front: editFront.trim(),
         back: editBack.trim(),
         image_url,
-        back_image_url
+        back_image_url,
+        exam_flag: editExamFlag
       };
 
       await onSaveEdit(updatedCard);
@@ -95,6 +98,7 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
           <div className="lr-deck">
             <span className="lr-deck-badge">{card.deck}</span>
             <span className="lr-author">por {displayName(card.user_name) || 'Desconocido'}</span>
+            {card.exam_flag && <span className="lr-exam-badge">🎓 Examen</span>}
           </div>
           <div className="lr-front">{card.front}</div>
         </div>
@@ -154,6 +158,15 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
           onRemove={() => { setEditBackImageFile(null); setEditBackImagePreview(''); setEditBackRemoveImage(true); }}
         />
       )}
+      <label className="examFlagLabel">
+        <input
+          type="checkbox"
+          checked={editExamFlag}
+          onChange={(e) => setEditExamFlag(e.target.checked)}
+          disabled={isSavingEdit}
+        />
+        🎓 Tomada en examen
+      </label>
       <div className="lr-actions">
         <button className="saveB" onClick={handleSaveEdit} disabled={isSavingEdit}>
           {isSavingEdit ? 'Subiendo…' : 'Guardar'}

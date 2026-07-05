@@ -36,6 +36,7 @@ export default function FlipCard({ card, flipped, onFlip, emptyMessage, ratedBad
         <>
           <div className="card front">
             <span className="tag">{card.deck}</span>
+            {card.exam_flag && <span className="examBadge">🎓 Examen</span>}
             {ratedBadge && <span className="ratedBadge">✓ {ratedBadge}</span>}
             <div className="card-content">
               {card.image_url && <img className="card-image" src={card.image_url} alt="" />}
@@ -44,6 +45,7 @@ export default function FlipCard({ card, flipped, onFlip, emptyMessage, ratedBad
           </div>
           <div className="card back">
             <span className="tag">{card.deck}</span>
+            {card.exam_flag && <span className="examBadge">🎓 Examen</span>}
             {ratedBadge && <span className="ratedBadge">✓ {ratedBadge}</span>}
             <div className="card-content">
               {card.back_image_url && <img className="card-image" src={card.back_image_url} alt="" />}
