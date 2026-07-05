@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, Suspense, lazy } from 'react';
 import { supabase } from './supabaseClient';
 import { NAME_KEY } from './lib/constants';
 import { usePersistedState } from './hooks/usePersistedState';
@@ -17,8 +17,10 @@ import ReviewView from './components/views/ReviewView';
 import DecksView from './components/views/DecksView';
 import ListView from './components/views/ListView';
 import ChartsView from './components/views/ChartsView';
-import NotesView from './components/views/NotesView';
 import UserView from './components/views/UserView';
+
+// NotesView carga react-markdown/remark-gfm, que son pesados; se separa en su propio chunk
+const NotesView = lazy(() => import('./components/views/NotesView'));
 
 export default function App() {
   const { userName, setUserName } = useAuthUser();
@@ -189,16 +191,18 @@ export default function App() {
       )}
 
       {activeView === 'notes' && (
-        <NotesView
-          notesList={notesApi.notesList}
-          notesContent={notesApi.notesContent}
-          selectedNote={notesApi.selectedNote}
-          setSelectedNote={notesApi.setSelectedNote}
-          notesLoading={notesApi.notesLoading}
-          notesError={notesApi.notesError}
-          loadNotesList={notesApi.loadNotesList}
-          loadNoteContent={notesApi.loadNoteContent}
-        />
+        <Suspense fallback={<LoadingView />}>
+          <NotesView
+            notesList={notesApi.notesList}
+            notesContent={notesApi.notesContent}
+            selectedNote={notesApi.selectedNote}
+            setSelectedNote={notesApi.setSelectedNote}
+            notesLoading={notesApi.notesLoading}
+            notesError={notesApi.notesError}
+            loadNotesList={notesApi.loadNotesList}
+            loadNoteContent={notesApi.loadNoteContent}
+          />
+        </Suspense>
       )}
 
       {activeView === 'user' && (
