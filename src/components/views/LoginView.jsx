@@ -1,13 +1,31 @@
+import { useState } from 'react';
+
 // --- Pantalla de registro de nombre ---
 export default function LoginView({ onStart, onClearCache }) {
+  const [name, setName] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    onStart(trimmed.toLowerCase());
+  };
+
   return (
     <div className="namescreen">
       <h1>Distribuidos - Repaso Final</h1>
-      <p>Seleccioná tu usuario para comenzar:</p>
-      <div style={{ display: 'flex', gap: '16px', width: '100%', marginTop: '12px' }}>
-        <button style={{ flex: 1 }} onClick={() => onStart('tania')}>Tania</button>
-        <button style={{ flex: 1 }} onClick={() => onStart('santiago')}>Santiago</button>
-      </div>
+      <p>Ingresá tu nombre para comenzar:</p>
+      <form onSubmit={handleSubmit} style={{ width: '100%' }}>
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Tu nombre"
+          maxLength={30}
+          autoFocus
+        />
+        <button type="submit" disabled={!name.trim()}>Entrar</button>
+      </form>
 
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: '60px' }}>
         <button

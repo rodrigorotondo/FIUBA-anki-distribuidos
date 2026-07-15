@@ -5,7 +5,7 @@ import CardListItem from '../list/CardListItem';
 import { useCardListFilters } from '../../hooks/useCardListFilters';
 
 // --- Vista Tarjetas: agregar arriba, listado (filtrable/buscable, editable in-place) abajo ---
-export default function ListView({ cards, setCards, existingDeckNames, uploadCardImage, syncSaveCard, syncDeleteCard, userName }) {
+export default function ListView({ cards, setCards, existingDeckNames, uploadCardImage, syncSaveCard, syncDeleteCard, userName, canDelete }) {
   const [editingId, setEditingId] = useState(null);
   const { listDeckFilter, setListDeckFilter, listSearchQuery, setListSearchQuery, listFilteredCards } = useCardListFilters(cards);
 
@@ -65,6 +65,7 @@ export default function ListView({ cards, setCards, existingDeckNames, uploadCar
                 onCancelEdit={() => setEditingId(null)}
                 onSaveEdit={handleSaveEdit}
                 onDelete={handleDeleteCard}
+                canDelete={canDelete}
               />
             ))
           )}

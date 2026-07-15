@@ -6,7 +6,7 @@ import ImagePicker from '../ImagePicker';
 // --- Una fila de "Todas las tarjetas": modo display o edición in-place ---
 // Dueño de su propio estado de edición (se reinicia desde `card` cada vez que arranca
 // una edición); `isEditing` lo controla el padre (solo una fila edita a la vez).
-export default function CardListItem({ card, isEditing, existingDeckNames, uploadCardImage, onStartEdit, onCancelEdit, onSaveEdit, onDelete }) {
+export default function CardListItem({ card, isEditing, existingDeckNames, uploadCardImage, onStartEdit, onCancelEdit, onSaveEdit, onDelete, canDelete }) {
   const [editDeck, setEditDeck] = useState(card.deck);
   const [editFront, setEditFront] = useState(card.front);
   const [editBack, setEditBack] = useState(card.back);
@@ -104,7 +104,7 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
         </div>
         <div className="lr-actions">
           <button onClick={handleStartEdit}>Editar</button>
-          <button onClick={() => onDelete(card.id)}>Borrar</button>
+          {canDelete && <button onClick={() => onDelete(card.id)}>Borrar</button>}
         </div>
       </div>
     );

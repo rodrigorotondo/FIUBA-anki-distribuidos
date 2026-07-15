@@ -20,7 +20,7 @@ const readLocalDecks = () => readJson(DECKS_KEY, []);
 
 // --- Datos principales de la app: tarjetas, mazos y progreso, con sincronización
 // offline-first contra Supabase (cola de pendientes, tiempo real, LWW) ---
-export function useCardsAndDecks({ userName }) {
+export function useCardsAndDecks({ userName, canDelete }) {
   const [cards, setCards] = useState([]);
   const [decks, setDecks] = useState([]);
   // Progreso de TODOS los usuarios, para la pestaña Gráficos. Se cachea en localStorage
@@ -418,6 +418,13 @@ export function useCardsAndDecks({ userName }) {
 
   // --- Borrar tarjeta individual (Borrado tolerante a fallos) ---
   const syncDeleteCard = async (id) => {
+    // Solo usuarios con permiso ('can_delete' en la tabla 'users') pueden borrar
+    // (ver useUserPermissions); punto único de entrada para borrar una tarjeta.
+    if (!canDelete) {
+      console.warn('Usuario sin permiso para borrar tarjetas:', userName);
+      return;
+    }
+
     // 1. Borrar de inmediato en LocalStorage (tarjeta + su progreso cacheado)
     const saved = localStorage.getItem(CARDS_KEY);
     if (saved) {

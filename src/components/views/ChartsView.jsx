@@ -1,9 +1,8 @@
 import ProgressBar from '../ProgressBar';
-import { VALID_USERS } from '../../lib/constants';
 import { displayName } from '../../lib/utils';
 
 // --- Vista de progreso: total y por mazo, filtrable por usuario ---
-export default function ChartsView({ chartUser, setChartUser, progressStats }) {
+export default function ChartsView({ chartUser, setChartUser, progressStats, knownUsers }) {
   return (
     <div className="addbar">
       <div className="togglebar">
@@ -13,7 +12,7 @@ export default function ChartsView({ chartUser, setChartUser, progressStats }) {
         >
           Todos
         </button>
-        {VALID_USERS.map((u) => (
+        {knownUsers.map((u) => (
           <button
             key={u}
             className={`togglebtn ${chartUser === u ? 'active' : ''}`}

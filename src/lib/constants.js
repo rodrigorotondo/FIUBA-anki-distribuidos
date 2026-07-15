@@ -8,8 +8,6 @@ export const NOTES_CONTENT_KEY = 'anki_notes_content_v2';
 export const ALL_PROGRESS_KEY = 'anki_all_progress_v1';
 export const PENDING_RETRY_INTERVAL_MS = 45000;
 
-export const VALID_USERS = ['tania', 'santiago'];
-
 export const RATING_LABELS = { again: 'De nuevo', hard: 'Difícil', easy: 'Fácil' };
 // Estilo Anki (dentro de la misma sesión): "De nuevo" vuelve a aparecer pronto,
 // "Difícil" más tarde, "Fácil" da la tarjeta por aprendida y no vuelve a salir.

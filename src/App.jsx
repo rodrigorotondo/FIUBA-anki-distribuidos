@@ -4,6 +4,7 @@ import { NAME_KEY } from './lib/constants';
 import { usePersistedState } from './hooks/usePersistedState';
 import { useAuthUser } from './hooks/useAuthUser';
 import { useCardsAndDecks } from './hooks/useCardsAndDecks';
+import { useUserPermissions } from './hooks/useUserPermissions';
 import { useStudyQueue } from './hooks/useStudyQueue';
 import { useReviewQueue } from './hooks/useReviewQueue';
 import { useProgressStats } from './hooks/useProgressStats';
@@ -30,7 +31,8 @@ export default function App() {
     (saved) => (saved === 'add' ? 'list' : saved) // 'add' se fusionó con 'list'
   );
 
-  const cardsApi = useCardsAndDecks({ userName });
+  const permissionsApi = useUserPermissions(userName);
+  const cardsApi = useCardsAndDecks({ userName, canDelete: permissionsApi.canDelete });
   const studyApi = useStudyQueue({ cards: cardsApi.cards, setCards: cardsApi.setCards, syncSaveCard: cardsApi.syncSaveCard });
   const reviewApi = useReviewQueue({ cards: cardsApi.cards, setCards: cardsApi.setCards, syncSaveCard: cardsApi.syncSaveCard });
   const progressApi = useProgressStats({
@@ -179,6 +181,7 @@ export default function App() {
           syncSaveCard={cardsApi.syncSaveCard}
           syncDeleteCard={cardsApi.syncDeleteCard}
           userName={userName}
+          canDelete={permissionsApi.canDelete}
         />
       )}
 
@@ -187,6 +190,7 @@ export default function App() {
           chartUser={progressApi.chartUser}
           setChartUser={progressApi.setChartUser}
           progressStats={progressApi.progressStats}
+          knownUsers={progressApi.knownUsers}
         />
       )}
 
