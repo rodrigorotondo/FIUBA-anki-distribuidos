@@ -37,7 +37,6 @@ export default function App() {
   const reviewApi = useReviewQueue({ cards: cardsApi.cards, setCards: cardsApi.setCards, syncSaveCard: cardsApi.syncSaveCard });
   const progressApi = useProgressStats({
     cards: cardsApi.cards,
-    allProgress: cardsApi.allProgress,
     userName,
     existingDeckNames: cardsApi.existingDeckNames
   });
@@ -188,10 +187,7 @@ export default function App() {
 
       {activeView === 'charts' && (
         <ChartsView
-          chartUser={progressApi.chartUser}
-          setChartUser={progressApi.setChartUser}
           progressStats={progressApi.progressStats}
-          knownUsers={progressApi.knownUsers}
         />
       )}
 

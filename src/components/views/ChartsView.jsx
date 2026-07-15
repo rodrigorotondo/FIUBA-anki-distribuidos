@@ -1,28 +1,9 @@
 import ProgressBar from '../ProgressBar';
-import { displayName } from '../../lib/utils';
 
-// --- Vista de progreso: total y por mazo, filtrable por usuario ---
-export default function ChartsView({ chartUser, setChartUser, progressStats, knownUsers }) {
+// --- Vista de progreso: total y por mazo, del usuario activo ---
+export default function ChartsView({ progressStats }) {
   return (
     <div className="addbar">
-      <div className="togglebar">
-        <button
-          className={`togglebtn ${chartUser === 'all' ? 'active' : ''}`}
-          onClick={() => setChartUser('all')}
-        >
-          Todos
-        </button>
-        {knownUsers.map((u) => (
-          <button
-            key={u}
-            className={`togglebtn ${chartUser === u ? 'active' : ''}`}
-            onClick={() => setChartUser(u)}
-          >
-            {displayName(u)}
-          </button>
-        ))}
-      </div>
-
       <h2>Progreso total</h2>
       <ProgressBar title="Todos los mazos" stats={progressStats.overall} />
 
