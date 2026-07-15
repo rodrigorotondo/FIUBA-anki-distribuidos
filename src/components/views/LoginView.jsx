@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Credits from '../Credits';
+import { sanitizeUserName } from '../../lib/utils';
 
 // --- Pantalla de registro de nombre ---
 export default function LoginView({ onStart, onClearCache }) {
@@ -20,7 +21,7 @@ export default function LoginView({ onStart, onClearCache }) {
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => setName(sanitizeUserName(e.target.value))}
           placeholder="Tu nombre"
           maxLength={30}
           autoFocus

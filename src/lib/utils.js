@@ -17,6 +17,9 @@ export const toCardRow = (card, updated_at) => ({
 
 export const displayName = (name) => (name ? name.charAt(0).toUpperCase() + name.slice(1) : name);
 
+// --- Nombre de usuario: solo letras (sin espacios, números ni símbolos/inyección) ---
+export const sanitizeUserName = (raw) => raw.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
+
 // --- Título legible a partir del nombre de archivo (ClaseXX_Titulo_Resumen.md) ---
 export const noteTitle = (filename) => {
   const match = filename.match(/^Clase(\d+)_(.+)_Resumen\.md$/i);
