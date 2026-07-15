@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { supabase } from '../../supabaseClient';
-import { displayName } from '../../lib/utils';
 import ImagePicker from '../ImagePicker';
 
 // --- Una fila de "Todas las tarjetas": modo display o edición in-place ---
@@ -97,7 +96,6 @@ export default function CardListItem({ card, isEditing, existingDeckNames, uploa
         <div className="listrow-content">
           <div className="lr-deck">
             <span className="lr-deck-badge">{card.deck}</span>
-            <span className="lr-author">por {displayName(card.user_name) || 'Desconocido'}</span>
             {card.exam_flag && <span className="lr-exam-badge">🎓 Examen</span>}
           </div>
           <div className="lr-front">{card.front}</div>

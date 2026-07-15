@@ -72,16 +72,15 @@ export function useCardsAndDecks({ userName, canDelete }) {
             console.warn('Conflicto: hay progreso remoto más nuevo, se descarta el cambio encolado.', op.card.id);
           }
         } else if (op.type === 'delete') {
-          // Borrar el progreso asociado primero (por las dudas de que haya una FK sin cascada)
-          const { error: eProgress } = await supabase.from('user_progress').delete().eq('card_id', op.id);
-          if (eProgress) throw eProgress;
-          const { error } = await supabase.from('cards').delete().eq('id', op.id);
+          const actingUser = op.actingUser || currentUser;
+          const { error } = await supabase.rpc('delete_card', { p_card_id: op.id, p_user_name: actingUser });
           if (error) throw error;
         } else if (op.type === 'deck_upsert') {
           const { error } = await supabase.from('decks').upsert({ name: op.name, updated_at: op.updated_at || nowIso() });
           if (error) throw error;
         } else if (op.type === 'deck_delete') {
-          const { error } = await supabase.from('decks').delete().eq('name', op.name);
+          const actingUser = op.actingUser || currentUser;
+          const { error } = await supabase.rpc('delete_deck', { p_deck_name: op.name, p_user_name: actingUser });
           if (error) throw error;
         } else if (op.type === 'deck_rename') {
           const renamed_at = op.updated_at || nowIso();
@@ -437,13 +436,13 @@ export function useCardsAndDecks({ userName, canDelete }) {
       return next;
     });
 
-    // 2. Intentar borrar en Supabase (progreso primero, por si hay una FK sin cascada)
+    // 2. Intentar borrar en Supabase vía RPC (valida 'can_delete' también del lado
+    // del servidor, ver supabase/migrations/008_restrict_deletes_rls.sql; el borrado
+    // directo de la tabla está bloqueado por RLS)
     let syncSuccess = false;
     if (supabase && navigator.onLine) {
       try {
-        const { error: eProgress } = await supabase.from('user_progress').delete().eq('card_id', id);
-        if (eProgress) throw eProgress;
-        const { error } = await supabase.from('cards').delete().eq('id', id);
+        const { error } = await supabase.rpc('delete_card', { p_card_id: id, p_user_name: userName });
         if (error) throw error;
         syncSuccess = true;
       } catch (e) {
@@ -547,40 +546,30 @@ export function useCardsAndDecks({ userName, canDelete }) {
       return;
     }
 
-    // Borrar todas las tarjetas del mazo (reutiliza el borrado tolerante a fallos)
-    const cardsToDelete = cards.filter((c) => c.deck === name);
-
-    // Confirmar contra el servidor qué tarjetas tiene realmente el mazo, por si llegó una
-    // tarjeta nueva (de otro usuario/dispositivo) que este cliente todavía no vio reflejada
-    // en su estado local — evita dejarla huérfana con un mazo que ya no existe.
-    if (supabase && navigator.onLine) {
-      try {
-        const { data, error } = await supabase.from('cards').select('id').eq('deck', name);
-        if (!error && data) {
-          const knownIds = new Set(cardsToDelete.map((c) => c.id));
-          data.forEach((row) => {
-            if (!knownIds.has(row.id)) cardsToDelete.push({ id: row.id, deck: name });
-          });
-        }
-      } catch (e) {
-        console.error('No se pudo confirmar contra el servidor la lista completa de tarjetas del mazo:', e);
-      }
-    }
-
-    setCards((prev) => prev.filter((c) => c.deck !== name));
-    for (const c of cardsToDelete) {
-      await syncDeleteCard(c.id);
-    }
-
-    // 1. Borrar de inmediato en LocalStorage y memoria
+    // 1. Borrar de inmediato en LocalStorage y memoria (mazo + sus tarjetas + progreso cacheado).
+    // El borrado en el servidor es en cascada (ver RPC 'delete_deck' abajo), no hace falta
+    // confirmar contra el servidor la lista de tarjetas del mazo como antes.
+    const deletedCardIds = new Set(cards.filter((c) => c.deck === name).map((c) => c.id));
+    setCards((prev) => {
+      const next = prev.filter((c) => c.deck !== name);
+      writeJson(CARDS_KEY, next);
+      return next;
+    });
+    setAllProgress((prev) => {
+      const next = prev.filter((p) => !deletedCardIds.has(p.card_id));
+      writeJson(ALL_PROGRESS_KEY, next);
+      return next;
+    });
     writeJson(DECKS_KEY, readLocalDecks().filter((d) => d !== name));
     setDecks((prev) => prev.filter((d) => d !== name));
 
-    // 2. Intentar borrar en Supabase
+    // 2. Intentar borrar en Supabase vía RPC (borra mazo + tarjetas + progreso, atómico;
+    // valida 'can_delete' del lado del servidor, ver
+    // supabase/migrations/008_restrict_deletes_rls.sql)
     let syncSuccess = false;
     if (supabase && navigator.onLine) {
       try {
-        const { error } = await supabase.from('decks').delete().eq('name', name);
+        const { error } = await supabase.rpc('delete_deck', { p_deck_name: name, p_user_name: userName });
         if (error) throw error;
         syncSuccess = true;
       } catch (e) {
@@ -591,7 +580,7 @@ export function useCardsAndDecks({ userName, canDelete }) {
     // 3. Si falló o estamos offline, encolar
     if (!syncSuccess) {
       const pending = readPending().filter((p) => !(p.type === 'deck_upsert' && p.name === name));
-      pending.push({ type: 'deck_delete', name });
+      pending.push({ type: 'deck_delete', name, actingUser: userName });
       writePending(pending);
     }
     // (el ajuste del mazo activo, si corresponde, lo hace el caller: ver App.jsx)
