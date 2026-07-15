@@ -27,6 +27,31 @@ export default function LoginView({ onStart, onClearCache }) {
         <button type="submit" disabled={!name.trim()}>Entrar</button>
       </form>
 
+      <div style={{ marginTop: '32px', fontSize: '12px', color: 'var(--dim)', textAlign: 'center', lineHeight: 1.7 }}>
+        <p style={{ margin: 0 }}>
+          Creado por{' '}
+          <a
+            href="https://github.com/santiagojorda"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--accent)' }}
+          >
+            Santiago Jorda
+          </a>
+        </p>
+        <p style={{ margin: 0 }}>
+          Apuntes de la materia por{' '}
+          <a
+            href="https://github.com/TaniaFrieden/Distribuidos-1C2026"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--accent)' }}
+          >
+            Tania Frieden
+          </a>
+        </p>
+      </div>
+
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: '60px' }}>
         <button
           onClick={onClearCache}
