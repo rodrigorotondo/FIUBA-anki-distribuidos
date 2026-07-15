@@ -3,7 +3,7 @@ import { useState } from 'react';
 // --- Vista de Mazos: alta, edición in-place (renombrar) y borrado ---
 // Dueña de su propio estado de formulario/edición; delega la sincronización real
 // (Supabase + cola offline) en los callbacks recibidos.
-export default function DecksView({ existingDeckNames, cards, onAddDeck, onRenameDeck, onDeleteDeck }) {
+export default function DecksView({ existingDeckNames, cards, onAddDeck, onRenameDeck, onDeleteDeck, canDelete }) {
   const [newDeckName, setNewDeckName] = useState('');
   const [editingDeckName, setEditingDeckName] = useState(null); // nombre original del mazo en edición
   const [editDeckNameInput, setEditDeckNameInput] = useState('');
@@ -97,7 +97,7 @@ export default function DecksView({ existingDeckNames, cards, onAddDeck, onRenam
                     </div>
                     <div className="lr-actions">
                       <button onClick={() => startEditingDeck(name)}>Editar</button>
-                      <button onClick={() => handleDeleteDeck(name)}>Quitar</button>
+                      {canDelete && <button onClick={() => handleDeleteDeck(name)}>Quitar</button>}
                     </div>
                   </>
                 )}

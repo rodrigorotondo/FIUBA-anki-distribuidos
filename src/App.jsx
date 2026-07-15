@@ -169,6 +169,7 @@ export default function App() {
           onAddDeck={cardsApi.syncSaveDeck}
           onRenameDeck={handleRenameDeck}
           onDeleteDeck={handleDeleteDeck}
+          canDelete={permissionsApi.canDelete}
         />
       )}
 

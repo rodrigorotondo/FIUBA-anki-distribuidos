@@ -541,6 +541,12 @@ export function useCardsAndDecks({ userName, canDelete }) {
 
   // --- Borrar mazo (y todas sus tarjetas) ---
   const syncDeleteDeck = async (name) => {
+    // Mismo permiso que borrar tarjetas individuales (ver syncDeleteCard)
+    if (!canDelete) {
+      console.warn('Usuario sin permiso para borrar mazos:', userName);
+      return;
+    }
+
     // Borrar todas las tarjetas del mazo (reutiliza el borrado tolerante a fallos)
     const cardsToDelete = cards.filter((c) => c.deck === name);
 

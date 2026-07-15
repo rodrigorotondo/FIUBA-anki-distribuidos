@@ -1,4 +1,5 @@
 import { displayName } from '../../lib/utils';
+import Credits from '../Credits';
 
 // --- Vista de usuario: sesión activa y cambio de usuario ---
 export default function UserView({ userName, onChangeUser }) {
@@ -28,6 +29,8 @@ export default function UserView({ userName, onChangeUser }) {
       >
         Cambiar de Usuario
       </button>
+
+      <Credits />
     </div>
   );
 }
