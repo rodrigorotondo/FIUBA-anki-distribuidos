@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# variables de entorno (las de Supabase se cargan en Cloudflare Pages, no en el repo)
+.env
+.env.*

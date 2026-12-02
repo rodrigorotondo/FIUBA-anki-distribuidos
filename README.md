@@ -40,6 +40,16 @@ Si no se configuran estas variables, la app funciona igual pero 100% local (sin 
 
 Las migraciones de esquema están en `supabase/migrations/` y se aplican manualmente desde el SQL Editor de Supabase.
 
+Para un proyecto de Supabase nuevo, ejecutar en este orden:
+
+1. `supabase/migrations/000_base_schema.sql` … `008_restrict_deletes_rls.sql` (en orden numérico).
+2. `supabase/seed_flashcards.sql` (Clases 9-20).
+3. `supabase/seed_flashcards_extra.sql` (Clases 1-7, Clase 21 y preguntas de integradores, marcadas como examen).
+
+Las tarjetas provienen de [TaniaFrieden/Distribuidos-1C2026/flashcards](https://github.com/TaniaFrieden/Distribuidos-1C2026/tree/main/flashcards).
+
+Las variables `VITE_SUPABASE_*` se embeben al compilar: tienen que estar definidas al correr `npm run build` (o en las variables de entorno del build de Cloudflare), no solo en el runtime.
+
 ## Scripts
 
 ```bash
